@@ -20,6 +20,13 @@ gpui_platform.workspace = true
 gpui-kit.workspace = true
 tokio.workspace = true
 rust-i18n.workspace = true
+dirs.workspace = true
+log.workspace = true
+regex.workspace = true
+keepawake.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [features]
 # Compile Metal shaders at run time, for macOS hosts without full Xcode.
