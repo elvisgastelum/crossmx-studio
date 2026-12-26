@@ -23,6 +23,8 @@ studio-usb = { path = "crates/studio-usb" }
 gpui = "=0.3.0"
 gpui_platform = "=0.3.0"
 gpui-kit = "=1.1.0"
+# Reads the reference PNGs of the studio-design image test (already in the tree through gpui).
+image = { version = "=0.25.10", default-features = false, features = ["png"] }
 
 # Async runtime, network and discovery.
 tokio = { version = "=1.55.0", features = ["rt-multi-thread", "macros", "net", "sync", "time", "fs", "io-util"] }
