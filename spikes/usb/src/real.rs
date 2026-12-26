@@ -56,6 +56,11 @@ pub fn open_console(name: &str) -> Result<Box<dyn serialport::SerialPort>, Strin
         .map_err(|e| format!("cannot open {name}: {e}"))
 }
 
+/// espflash resets the reader after every write unless told not to, which
+/// would come before the MD5 check and the boot_app0 write. `reset` does the
+/// one hard reset at the end.
+pub const AFTER_OPERATION: ResetAfterOperation = ResetAfterOperation::NoResetNoStub;
+
 pub struct EspDevice {
     flasher: Flasher,
     scratch: PathBuf,
@@ -73,13 +78,7 @@ pub fn connect(name: &str, baud: u32) -> Result<EspDevice, String> {
         .flow_control(FlowControl::None)
         .open_native()
         .map_err(|e| format!("cannot open {name}: {e}"))?;
-    let conn = Connection::new(
-        serial,
-        info,
-        ResetAfterOperation::HardReset,
-        before,
-        115_200,
-    );
+    let conn = Connection::new(serial, info, AFTER_OPERATION, before, 115_200);
     let flasher = Flasher::connect(conn, true, false, false, None, Some(baud))
         .map_err(|e| format!("cannot reach the bootloader: {e}"))?;
     let scratch = std::env::temp_dir().join(format!("usb-spike-read-{}.bin", std::process::id()));
@@ -144,5 +143,18 @@ impl Device for EspDevice {
             .checksum_md5(offset, len)
             .map_err(|e| e.to_string())?
             .to_be_bytes())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn writes_do_not_reset_the_reader() {
+        assert!(matches!(
+            AFTER_OPERATION,
+            ResetAfterOperation::NoResetNoStub
+        ));
     }
 }
