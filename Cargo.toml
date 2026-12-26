@@ -1,0 +1,52 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+# Each spike is its own project with its own Cargo.lock.
+exclude = ["spikes"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.101"
+license = "MIT"
+repository = "https://github.com/elvisgastelum/crossmx-studio"
+publish = false
+
+# Exact pins. gpui is pre-1.0 and breaks between releases; bump these together.
+[workspace.dependencies]
+studio-design = { path = "crates/studio-design" }
+studio-protocol = { path = "crates/studio-protocol" }
+studio-store = { path = "crates/studio-store" }
+studio-usb = { path = "crates/studio-usb" }
+
+# UI: only studio-design and studio-app may depend on these (scripts/check-ui-deps.sh).
+gpui = "=0.3.0"
+gpui_platform = "=0.3.0"
+gpui-kit = "=1.1.0"
+
+# Async runtime, network and discovery.
+tokio = { version = "=1.55.0", features = ["rt-multi-thread", "macros", "net", "sync", "time", "fs", "io-util"] }
+reqwest = { version = "=0.13.5", default-features = false, features = ["rustls", "http2", "json", "stream"] }
+mdns-sd = "=0.23.1"
+
+# USB, serial and flashing.
+espflash = { version = "=4.7.0", default-features = false, features = ["serialport"] }
+nusb = "=0.2.10"
+serialport = "=4.10.1"
+
+# Local store.
+rusqlite = { version = "=0.44.0", features = ["bundled"] }
+
+# Translations.
+rust-i18n = "=4.2.4"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+# Crates declare their dependencies before the stories that use them.
+# Set back to "warn" once every crate uses what it declares.
+[workspace.lints.cargo]
+unused_dependencies = "allow"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }

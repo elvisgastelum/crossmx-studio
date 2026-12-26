@@ -1,0 +1,16 @@
+[package]
+name = "studio-protocol"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+tokio.workspace = true
+reqwest.workspace = true
+mdns-sd.workspace = true
