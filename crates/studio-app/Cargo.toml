@@ -1,0 +1,29 @@
+[package]
+name = "studio-app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+studio-design.workspace = true
+studio-protocol.workspace = true
+studio-store.workspace = true
+studio-usb.workspace = true
+gpui.workspace = true
+gpui_platform.workspace = true
+gpui-kit.workspace = true
+tokio.workspace = true
+rust-i18n.workspace = true
+
+[features]
+# Compile Metal shaders at run time, for macOS hosts without full Xcode.
+runtime-shaders = ["gpui_platform/runtime_shaders"]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gpui_platform = { workspace = true, features = ["wayland", "x11"] }
