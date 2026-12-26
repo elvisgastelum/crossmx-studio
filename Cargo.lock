@@ -7079,7 +7079,9 @@ dependencies = [
 name = "studio-store"
 version = "0.0.0"
 dependencies = [
+ "dirs 6.0.0",
  "rusqlite",
+ "tempfile",
 ]
 
 [[package]]

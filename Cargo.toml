@@ -29,7 +29,7 @@ tokio = { version = "=1.55.0", features = ["rt-multi-thread", "macros", "net", "
 reqwest = { version = "=0.13.5", default-features = false, features = ["rustls", "http2", "json", "stream"] }
 mdns-sd = "=0.23.1"
 
-# Fake reader for tests: JSON bodies, the deviceId hash and a temporary SD folder.
+# Fake reader (JSON bodies, deviceId hash) and temporary folders in tests.
 serde_json = "=1.0.157"
 sha2 = "=0.11.3"
 tempfile = "=3.27.0"
@@ -41,6 +41,8 @@ serialport = "=4.10.1"
 
 # Local store.
 rusqlite = { version = "=0.44.0", features = ["bundled"] }
+# Per-user app data folder on each system.
+dirs = "=6.0.0"
 
 # Translations.
 rust-i18n = "=4.2.4"
