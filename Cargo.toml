@@ -29,6 +29,11 @@ tokio = { version = "=1.55.0", features = ["rt-multi-thread", "macros", "net", "
 reqwest = { version = "=0.13.5", default-features = false, features = ["rustls", "http2", "json", "stream"] }
 mdns-sd = "=0.23.1"
 
+# Fake reader for tests: JSON bodies, the deviceId hash and a temporary SD folder.
+serde_json = "=1.0.157"
+sha2 = "=0.11.3"
+tempfile = "=3.27.0"
+
 # USB, serial and flashing.
 espflash = { version = "=4.7.0", default-features = false, features = ["serialport"] }
 nusb = "=0.2.10"
