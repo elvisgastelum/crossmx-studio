@@ -2,7 +2,7 @@ name: Spike GPUI
 
 # GCA-8 evidence: builds spikes/gpui, runs its tests and its scripted
 # measurement on macOS, Windows, and Ubuntu under X11 (Xvfb) and Wayland
-# (headless Weston). Software rendering on Linux uses Mesa lavapipe.
+# (headless Sway). Software rendering on Linux uses Mesa lavapipe.
 
 on:
   pull_request:
@@ -46,7 +46,7 @@ jobs:
           sudo apt-get install -y build-essential pkg-config libfontconfig-dev \
             libfreetype-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev \
             libxcb1-dev libx11-xcb-dev libvulkan1 libudev-dev libzstd-dev \
-            mesa-vulkan-drivers xvfb weston
+            mesa-vulkan-drivers xvfb sway
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: spikes/gpui
@@ -77,15 +77,19 @@ jobs:
       - name: Measure (Ubuntu X11, Xvfb)
         if: runner.os == 'Linux'
         run: env -u WAYLAND_DISPLAY xvfb-run -a -s "-screen 0 1280x1024x24" ./target/release/gpui-spike --measure
-      - name: Measure (Ubuntu Wayland, headless Weston)
+      - name: Measure (Ubuntu Wayland, headless Sway)
         if: runner.os == 'Linux'
+        # Headless Weston has no wl_seat, and gpui 0.3 panics without one.
         run: |
           export XDG_RUNTIME_DIR="$(mktemp -d)"
           chmod 700 "$XDG_RUNTIME_DIR"
-          weston --backend=headless --renderer=pixman --socket=wayland-spike \
-            --width=1280 --height=1024 --idle-time=0 &
+          WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 \
+            sway --config /dev/null &
+          socket=""
           for _ in $(seq 50); do
-            [ -S "$XDG_RUNTIME_DIR/wayland-spike" ] && break
+            socket="$(cd "$XDG_RUNTIME_DIR" && ls wayland-* 2>/dev/null | grep -v lock | head -n1)"
+            [ -n "$socket" ] && break
             sleep 0.2
           done
-          WAYLAND_DISPLAY=wayland-spike env -u DISPLAY ./target/release/gpui-spike --measure
+          echo "compositor socket: $socket"
+          WAYLAND_DISPLAY="$socket" env -u DISPLAY ./target/release/gpui-spike --measure
