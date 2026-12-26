@@ -538,3 +538,13 @@ async fn options_is_204() {
     assert_eq!(reply.status, 204);
     assert!(reply.body.is_empty());
 }
+
+#[tokio::test]
+async fn names_ignore_case_like_fat_on_every_os() {
+    let r = reader().await;
+    put(&r, "A.epub", b"a");
+    let reply = post(&r, "/rename", &[("path", "/A.epub"), ("name", "a.epub")]).await;
+    is(&reply, 409, "Target already exists");
+    let reply = post(&r, "/mkdir", &[("name", "a.EPUB")]).await;
+    is(&reply, 400, "Folder already exists");
+}

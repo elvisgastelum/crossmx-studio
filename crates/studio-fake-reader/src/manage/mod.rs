@@ -24,8 +24,9 @@ pub(crate) async fn mkdir(ctx: &Ctx<'_>) -> Response {
         return Response::text(403, "Cannot create protected item");
     }
     let dir = ctx.req.arg("path").map_or("/".into(), normalize_web_path);
-    let fs_path = ctx.state.sd.fs_path(&join(&dir, name));
-    if tokio::fs::try_exists(&fs_path).await.unwrap_or(false) {
+    let path = join(&dir, name);
+    let fs_path = ctx.state.sd.fs_path(&path);
+    if ctx.state.sd.find(&path).await.is_some() {
         return Response::text(400, "Folder already exists");
     }
     if ctx.has(&Fault::DiskFull) || tokio::fs::create_dir(&fs_path).await.is_err() {
@@ -189,11 +190,11 @@ enum Relocated {
 }
 
 async fn relocate(ctx: &Ctx<'_>, from: &str, to: &str) -> Relocated {
-    let to_fs = ctx.state.sd.fs_path(to);
-    if tokio::fs::try_exists(&to_fs).await.unwrap_or(false) {
+    // Names ignore case on FAT, so "A.epub" to "a.epub" is taken on every OS.
+    if ctx.state.sd.find(to).await.is_some() {
         return Relocated::TargetExists;
     }
-    match tokio::fs::rename(ctx.state.sd.fs_path(from), to_fs).await {
+    match tokio::fs::rename(ctx.state.sd.fs_path(from), ctx.state.sd.fs_path(to)).await {
         Ok(()) => Relocated::Done,
         Err(_) => Relocated::Failed,
     }

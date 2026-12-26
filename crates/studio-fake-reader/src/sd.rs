@@ -25,6 +25,23 @@ impl Sd {
         &self.root
     }
 
+    /// The entry at `web_path`, matching its last name without case as FAT
+    /// does, or `None` when nothing is there.
+    pub async fn find(&self, web_path: &str) -> Option<PathBuf> {
+        let exact = self.fs_path(web_path);
+        if tokio::fs::try_exists(&exact).await.unwrap_or(false) {
+            return Some(exact);
+        }
+        let name = exact.file_name()?.to_str()?.to_owned();
+        let mut entries = tokio::fs::read_dir(exact.parent()?).await.ok()?;
+        while let Ok(Some(entry)) = entries.next_entry().await {
+            if entry.file_name().to_str()?.eq_ignore_ascii_case(&name) {
+                return Some(entry.path());
+            }
+        }
+        None
+    }
+
     /// Maps a normalized web path into the folder. Each name is cut as SdFat
     /// opens it, and backslashes and colons become "_", so no name can leave
     /// the folder or dodge [`is_sensitive_path`] on Windows.
@@ -89,13 +106,41 @@ pub(crate) fn is_safe_path_component(name: &str) -> bool {
     !name.is_empty() && !name.contains(['/', '\\']) && name != "." && name != ".."
 }
 
-/// `isSensitivePath`: a case-insensitive prefix match, so temp and backup
-/// siblings of the stores count too.
+/// `isSensitivePath`: a case-insensitive prefix match on the names SdFat would
+/// open, so temp and backup siblings of the stores count too. An 8.3 alias
+/// in the first two levels counts as well, since it may name a store.
 pub(crate) fn is_sensitive_path(path: &str) -> bool {
-    let normalized = normalize_web_path(path);
-    let canonical: Vec<&str> = normalized.split('/').map(sdfat_name).collect();
-    let path = canonical.join("/").to_ascii_lowercase();
-    SENSITIVE_FILES.iter().any(|f| path.starts_with(f))
+    let mut canon: Vec<&str> = Vec::new();
+    for part in path.split('/').filter(|p| !p.is_empty()) {
+        if part == ".." {
+            canon.pop();
+            continue;
+        }
+        // "." trims to nothing and is skipped, as in the firmware.
+        let name = part.trim_start_matches(' ').trim_end_matches(['.', ' ']);
+        if canon.len() < 2 && is_short_alias(name) {
+            return true;
+        }
+        if !name.is_empty() {
+            canon.push(name);
+        }
+    }
+    let canon = format!("/{}", canon.join("/")).to_ascii_lowercase();
+    SENSITIVE_FILES.iter().any(|f| canon.starts_with(f))
+}
+
+/// `isShortAlias`: an 8.3 name such as "CROSSP~1".
+fn is_short_alias(name: &str) -> bool {
+    let Some(tilde) = name.find('~') else {
+        return false;
+    };
+    if !name[tilde + 1..].starts_with(|c: char| c.is_ascii_digit()) {
+        return false;
+    }
+    match name.find('.') {
+        Some(dot) => dot <= 8 && name.len() - dot - 1 <= 3,
+        None => name.len() <= 8,
+    }
 }
 
 /// SdFat skips leading spaces and drops trailing dots and spaces.
@@ -151,6 +196,11 @@ mod tests {
         assert!(!is_sensitive_path("/.crosspoint/settings.json"));
         assert!(is_sensitive_path("/.crosspoint./wifi.json. "));
         assert!(is_sensitive_path("/ .crosspoint/wifi.json"));
+        assert!(is_sensitive_path("/.crosspoint/./wifi.json"));
+        assert!(is_sensitive_path("/books/../.crosspoint/opds.json"));
+        assert!(is_sensitive_path("/CROSSP~1/WIFI~1.JSO"));
+        assert!(!is_sensitive_path("/books/a/BOOK~1.EPU"));
+        assert!(!is_sensitive_path("/notes~x.txt"));
         assert!(!is_safe_path_component(".."));
         assert!(!is_safe_path_component("a\\b"));
         assert!(has_epub_extension("A.EPUB"));

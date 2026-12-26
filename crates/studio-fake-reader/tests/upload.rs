@@ -109,3 +109,14 @@ async fn dot_names_upload_fine() {
     expect(reply, 200, "File uploaded successfully: .notes").await;
     assert_eq!(read(&r, ".notes"), b"x");
 }
+
+#[tokio::test]
+async fn existing_names_ignore_case_like_fat() {
+    let r = reader().await;
+    put(&r, "a.epub", b"old");
+    let reply = upload(r.http_addr(), "", "A.EPUB", b"new").await;
+    expect(reply, 400, "File already exists: A.EPUB").await;
+    let reply = upload(r.http_addr(), "overwrite=1", "A.EPUB", b"new").await;
+    expect(reply, 200, "File uploaded successfully: A.EPUB").await;
+    assert_eq!(read(&r, "a.epub"), b"new");
+}

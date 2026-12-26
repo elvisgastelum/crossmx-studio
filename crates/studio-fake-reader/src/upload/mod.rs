@@ -29,9 +29,13 @@ async fn store(ctx: &Ctx<'_>, file_name: &str, data: &[u8]) -> Result<(), String
     if is_sensitive_path(&path) {
         return Err("Cannot write protected items".into());
     }
-    let target = ctx.state.sd.fs_path(&path);
+    let mut target = ctx.state.sd.fs_path(&path);
     let mut staged = false;
-    if let Ok(meta) = tokio::fs::metadata(&target).await {
+    if let Some(existing) = ctx.state.sd.find(&path).await
+        && let Ok(meta) = tokio::fs::metadata(&existing).await
+    {
+        // FAT names ignore case: an overwrite replaces the existing entry.
+        target = existing;
         let overwrite = ctx.req.arg("overwrite");
         if overwrite != Some("1") && overwrite != Some("true") {
             return Err(format!("File already exists: {file_name}"));
