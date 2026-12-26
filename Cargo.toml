@@ -36,6 +36,11 @@ serialport = "=4.10.1"
 
 # Local store.
 rusqlite = { version = "=0.44.0", features = ["bundled"] }
+# Per-user app data folder on each system.
+dirs = "=6.0.0"
+
+# Tests.
+tempfile = "=3.27.0"
 
 # Translations.
 rust-i18n = "=4.2.4"
