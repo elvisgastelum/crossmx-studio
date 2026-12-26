@@ -29,3 +29,9 @@ harness = false
 name = "fonts"
 path = "tests/fonts.rs"
 harness = false
+
+# Renders the gallery offscreen in light and dark (see the test header).
+[[test]]
+name = "gallery"
+path = "tests/gallery.rs"
+harness = false
