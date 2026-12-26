@@ -1,0 +1,35 @@
+[package]
+name = "gpui-spike"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.101"
+license = "MIT"
+publish = false
+description = "GCA-8: can GPUI and gpui-kit carry CrossMX Studio? See REPORT.md."
+
+# Same pins as the root Cargo.toml, so the spike measures what the app will ship.
+# gpui-kit's default `gpui-pre` backend is gpui 0.3.0. Its gpui_platform
+# dependency already enables wayland, x11 and runtime_shaders (no Xcode needed).
+[dependencies]
+gpui-kit = { version = "=1.1.0", features = ["profiler"] }
+tokio = { version = "=1.55.0", features = ["rt-multi-thread", "time"] }
+futures = "=0.3.34"
+
+[dev-dependencies]
+gpui-kit = { version = "=1.1.0", features = ["profiler", "test-support"] }
+
+# Roles and names, through the kit test platform. Runs everywhere.
+[[test]]
+name = "accessibility"
+path = "tests/accessibility.rs"
+
+# A real offscreen image: Metal on macOS, wgpu on Linux (Mesa lavapipe in CI).
+[[test]]
+name = "window_image"
+path = "tests/window_image.rs"
+harness = false
+
+# File drop and file dialog wiring, through the test platform.
+[[test]]
+name = "interactions"
+path = "tests/interactions.rs"

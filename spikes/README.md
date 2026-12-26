@@ -11,4 +11,5 @@ cd spikes/<name>
 cargo run
 ```
 
-Spikes are not built in CI and must not be imported by the crates under `crates/`.
+The main CI workflow does not build spikes; a spike may have its own path-filtered workflow. The crates under
+`crates/` must not import a spike.

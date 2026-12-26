@@ -1,0 +1,96 @@
+name: Spike GPUI
+
+# GCA-8 evidence: builds spikes/gpui, runs its tests and its scripted
+# measurement on macOS, Windows, and Ubuntu under X11 (Xvfb) and Wayland
+# (headless Sway). Software rendering on Linux uses Mesa lavapipe.
+
+on:
+  pull_request:
+    paths:
+      - "spikes/gpui/**"
+      - ".github/workflows/spike-gpui.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spike-gpui-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+defaults:
+  run:
+    shell: bash
+    working-directory: spikes/gpui
+
+jobs:
+  spike:
+    name: spike (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain
+        run: rustup toolchain install --profile minimal --component rustfmt,clippy
+      - name: Install Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libfontconfig-dev \
+            libfreetype-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libxcb1-dev libx11-xcb-dev libvulkan1 libudev-dev libzstd-dev \
+            mesa-vulkan-drivers xvfb sway
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: spikes/gpui
+      - name: Format
+        run: cargo fmt --check
+      - name: Clippy
+        run: cargo clippy --all-targets --locked
+      - name: Roles and names
+        run: cargo test --locked --test accessibility
+      - name: File drop and dialog wiring
+        run: cargo test --locked --test interactions
+      - name: Window image
+        env:
+          SPIKE_IMAGE: ${{ runner.temp }}/window-${{ matrix.os }}.png
+        run: cargo test --locked --test window_image
+      - name: Keep the window image
+        if: always() && runner.os != 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: window-${{ matrix.os }}
+          path: ${{ runner.temp }}/window-${{ matrix.os }}.png
+          if-no-files-found: warn
+      - name: Build release
+        run: cargo build --release --locked
+      - name: Measure (macOS or Windows desktop)
+        if: runner.os != 'Linux'
+        run: ./target/release/gpui-spike --measure
+      - name: Measure (Ubuntu X11, Xvfb)
+        if: runner.os == 'Linux'
+        run: env -u WAYLAND_DISPLAY xvfb-run -a -s "-screen 0 1280x1024x24" ./target/release/gpui-spike --measure
+      - name: Measure (Ubuntu Wayland, headless Sway)
+        if: runner.os == 'Linux'
+        # Headless Weston has no wl_seat, and gpui 0.3 panics without one.
+        run: |
+          export XDG_RUNTIME_DIR="$(mktemp -d)"
+          chmod 700 "$XDG_RUNTIME_DIR"
+          echo "xwayland disable" > "$RUNNER_TEMP/sway.conf"
+          WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 \
+            sway --config "$RUNNER_TEMP/sway.conf" &
+          socket=""
+          for _ in $(seq 50); do
+            socket="$(cd "$XDG_RUNTIME_DIR" && ls wayland-* 2>/dev/null | grep -v lock | head -n1)" || true
+            [ -n "$socket" ] && break
+            sleep 0.2
+          done
+          echo "compositor socket: $socket"
+          WAYLAND_DISPLAY="$socket" env -u DISPLAY ./target/release/gpui-spike --measure
