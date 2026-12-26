@@ -8,6 +8,9 @@
 //!   `STUDIO_DESIGN_IMAGE_TEST=1` (set in `.github/workflows/ui-tests.yml`).
 //! - `STUDIO_DESIGN_IMAGE_OUT=<dir>` keeps the images (the CI artifact).
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+mod common;
+
 fn main() {
     #[cfg(target_os = "linux")]
     if std::env::var("STUDIO_DESIGN_IMAGE_TEST").as_deref() != Ok("1") {
@@ -22,8 +25,9 @@ fn main() {
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 mod sample {
-    use std::{path::PathBuf, sync::Arc};
+    use std::sync::Arc;
 
+    use super::common::{name, out_dir, ready};
     use gpui::FontWeight;
     use gpui_kit::{
         Context, HeadlessAppContext, IntoElement, Render, Window, WindowBounds, WindowOptions,
@@ -78,25 +82,6 @@ mod sample {
                 .child(self.text_row("Ubuntu Sans 500", typography::BODY_MEDIUM))
                 .child(self.text_row("Ubuntu Sans 600", typography::TITLE))
                 .child(self.text_row("Ubuntu Sans 800", typography::DISPLAY))
-        }
-    }
-
-    fn ready<T: 'static>(task: gpui_kit::Task<T>) -> T {
-        use std::future::Future as _;
-        let mut task = std::pin::pin!(task);
-        match task
-            .as_mut()
-            .poll(&mut std::task::Context::from_waker(std::task::Waker::noop()))
-        {
-            std::task::Poll::Ready(output) => output,
-            std::task::Poll::Pending => panic!("the task has not finished"),
-        }
-    }
-
-    fn name(appearance: Appearance) -> &'static str {
-        match appearance {
-            Appearance::Light => "light",
-            Appearance::Dark => "dark",
         }
     }
 
@@ -156,55 +141,6 @@ mod sample {
         Ok(())
     }
 
-    fn out_dir() -> Option<PathBuf> {
-        let dir = PathBuf::from(std::env::var_os("STUDIO_DESIGN_IMAGE_OUT")?);
-        std::fs::create_dir_all(&dir).expect("create the image output folder");
-        Some(dir)
-    }
-
-    #[cfg(target_os = "linux")]
-    fn compare_reference(appearance: Appearance, img: &image::RgbaImage) -> Result<String, String> {
-        let file = format!("token-sample-{}.png", name(appearance));
-        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/reference")
-            .join(&file);
-        let reference = image::open(&path).map_err(|_| {
-            format!(
-                "missing reference {}: take the token-sample artifact of the CI run and commit it to crates/studio-design/tests/reference/",
-                path.display()
-            )
-        })?;
-        let reference = reference.to_rgba8();
-        if (reference.width(), reference.height()) != (img.width(), img.height()) {
-            return Err(format!("{file}: size differs from the reference"));
-        }
-        let mut diff = image::RgbaImage::new(img.width(), img.height());
-        let mut differing = 0usize;
-        for (x, y, p) in img.enumerate_pixels() {
-            let r = reference.get_pixel(x, y);
-            let bad = (0..4).any(|c| p[c].abs_diff(r[c]) > 8);
-            if bad {
-                differing += 1;
-                diff.put_pixel(x, y, image::Rgba([255, 0, 0, 255]));
-            } else {
-                diff.put_pixel(x, y, image::Rgba([0, 0, 0, 255]));
-            }
-        }
-        let total = (img.width() * img.height()) as usize;
-        if differing * 1000 > total * 5 {
-            if let Some(dir) = out_dir() {
-                diff.save(dir.join(format!("token-sample-{}-diff.png", name(appearance))))
-                    .expect("save the diff image");
-            }
-            return Err(format!(
-                "{file}: {differing} of {total} pixels differ from the reference (limit 0.5 %)"
-            ));
-        }
-        Ok(format!(
-            "{differing} of {total} pixels differ from the reference"
-        ))
-    }
-
     pub fn run() {
         let mut cx = HeadlessAppContext::with_platform(
             gpui_kit::platform::current_platform(true).text_system(),
@@ -228,10 +164,11 @@ mod sample {
                 failures.push(e);
             }
             #[cfg(target_os = "linux")]
-            let detail = compare_reference(appearance, &img).unwrap_or_else(|e| {
-                failures.push(e);
-                String::from("reference check failed")
-            });
+            let detail = super::common::compare_reference("token-sample", appearance, &img)
+                .unwrap_or_else(|e| {
+                    failures.push(e);
+                    String::from("reference check failed")
+                });
             #[cfg(not(target_os = "linux"))]
             let detail = String::from("swatches only; Metal output is not compared");
             println!(

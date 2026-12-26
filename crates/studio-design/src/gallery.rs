@@ -2,9 +2,9 @@
 //! header row with the state names, then one row per control kind.
 
 use gpui::{
-    AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
-    Pixels, Render, Role, SharedString, Size, StatefulInteractiveElement as _, Styled as _, Window,
-    div, px, size,
+    AppContext as _, ClickEvent, Context, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, Pixels, Render, Role, SharedString, Size, StatefulInteractiveElement as _,
+    Styled as _, Window, div, px, size,
 };
 use gpui_kit::component::{
     ActiveTheme as _, h_flex,
@@ -24,7 +24,12 @@ const LABEL_WIDTH: f32 = 128.0;
 const CELL_WIDTH: f32 = 288.0;
 const PAGE_PADDING: f32 = spacing::XL;
 /// Height of the gallery content, measured from the rendered grid.
-const CONTENT_HEIGHT: f32 = 1310.0;
+const CONTENT_HEIGHT: f32 = 1374.0;
+
+/// Name of the checked checkbox that sits below the Default checkbox.
+pub const CHECKED_LABEL: &str = "Checkbox Default checked";
+/// Name of the selected list row that sits below the Default list row.
+pub const SELECTED_LABEL: &str = "List row Default selected";
 
 /// The kinds of control in the gallery, one row each.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -143,8 +148,11 @@ pub struct Gallery {
     tables: Vec<Entity<TableState<BookTable>>>,
     notifications: Vec<Entity<Notification>>,
     checked: [bool; 6],
+    /// The second checkbox of the Default cell, checked at start.
+    kept_checked: bool,
     tab: [usize; 6],
     progress: f32,
+    activated: Option<SharedString>,
 }
 
 impl Gallery {
@@ -171,17 +179,35 @@ impl Gallery {
                 .iter()
                 .map(|state| controls::new_notification(notification_text(*state), *state, cx))
                 .collect(),
-            // One checked box, so both looks are in the picture.
-            checked: [false, false, false, true, false, false],
+            checked: [false; 6],
+            // The Default cell also shows a checked box and a selected row,
+            // so both looks are in the picture.
+            kept_checked: true,
             tab: [0; 6],
             progress: 60.0,
+            activated: None,
         }
+    }
+
+    /// The name of the button or list row activated last, by click or key.
+    pub fn activated(&self) -> Option<&str> {
+        self.activated.as_deref()
     }
 
     /// Sets the value, from 0 to 100, of every progress bar.
     pub fn set_progress(&mut self, value: f32, cx: &mut Context<Self>) {
         self.progress = value;
         cx.notify();
+    }
+
+    /// A click handler that records `name` as the last activated control.
+    fn activating(
+        name: SharedString,
+    ) -> impl Fn(&mut Self, &ClickEvent, &mut Window, &mut Context<Self>) + 'static {
+        move |this, _, _, cx| {
+            this.activated = Some(name.clone());
+            cx.notify();
+        }
     }
 
     fn cell(
@@ -196,25 +222,80 @@ impl Gallery {
         let id: SharedString = label.clone().into();
         let message = |kind| error_message(kind).unwrap_or_default();
         match kind {
-            Kind::Button => controls::button(id, label, state, cx),
+            Kind::Button => {
+                let on_click = cx.listener(Self::activating(id.clone()));
+                controls::button(id, label, state, on_click, cx)
+            }
             Kind::Field => controls::field(id, label, &self.inputs[ix], state, message(kind), cx),
             Kind::Select => {
                 controls::select(id, label, &self.selects[ix], state, message(kind), cx)
             }
-            Kind::Checkbox => controls::checkbox(
-                id,
-                label,
-                self.checked[ix],
-                state,
-                message(kind),
-                cx.listener(move |this, checked: &bool, _, cx| {
-                    this.checked[ix] = *checked;
-                    cx.notify();
-                }),
-                cx,
-            ),
+            Kind::Checkbox => {
+                let live = controls::checkbox(
+                    id,
+                    label,
+                    self.checked[ix],
+                    state,
+                    message(kind),
+                    cx.listener(move |this, checked: &bool, _, cx| {
+                        this.checked[ix] = *checked;
+                        cx.notify();
+                    }),
+                    cx,
+                );
+                if state != State::Default {
+                    return live;
+                }
+                let kept = controls::checkbox(
+                    CHECKED_LABEL,
+                    CHECKED_LABEL,
+                    self.kept_checked,
+                    State::Default,
+                    "",
+                    cx.listener(|this, checked: &bool, _, cx| {
+                        this.kept_checked = *checked;
+                        cx.notify();
+                    }),
+                    cx,
+                );
+                v_flex()
+                    .gap(px(spacing::XS))
+                    .child(live)
+                    .child(kept)
+                    .into_any_element()
+            }
             Kind::ListRow => {
-                controls::list_row(id, label, ix == 3, state, message(kind), window, cx)
+                let on_click = cx.listener(Self::activating(id.clone()));
+                let live = controls::list_row(
+                    id,
+                    label,
+                    false,
+                    state,
+                    message(kind),
+                    on_click,
+                    window,
+                    cx,
+                );
+                if state != State::Default {
+                    return live;
+                }
+                let on_click = cx.listener(Self::activating(SELECTED_LABEL.into()));
+                let selected = controls::list_row(
+                    SELECTED_LABEL,
+                    SELECTED_LABEL,
+                    true,
+                    State::Default,
+                    "",
+                    on_click,
+                    window,
+                    cx,
+                );
+                v_flex()
+                    .w_full()
+                    .gap(px(spacing::XS))
+                    .child(live)
+                    .child(selected)
+                    .into_any_element()
             }
             Kind::Table => controls::table(id, label, &self.tables[ix], state, message(kind), cx),
             Kind::Tabs => controls::tabs(

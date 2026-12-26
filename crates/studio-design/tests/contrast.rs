@@ -86,3 +86,23 @@ fn controls_and_focus_ring_have_3_to_1() {
         }
     }
 }
+
+/// The kit draws the ring at 50 % alpha, so check the blended colour.
+#[test]
+fn focus_ring_at_half_alpha_has_3_to_1() {
+    let blend = |a: Rgb, b: Rgb| {
+        let mix = |x: u8, y: u8| ((u16::from(x) + u16::from(y)) / 2) as u32;
+        Rgb(mix(a.r(), b.r()) << 16 | mix(a.g(), b.g()) << 8 | mix(a.b(), b.b()))
+    };
+    for (theme, p) in themes() {
+        for (name, base) in [("background", p.background), ("surface", p.surface)] {
+            check(
+                theme,
+                &format!("focus_ring at 50 % on {name}"),
+                blend(p.focus_ring, base),
+                base,
+                3.0,
+            );
+        }
+    }
+}

@@ -59,5 +59,42 @@ pub fn apply(cx: &mut App, appearance: Appearance, font: UiFont) {
         c.success_foreground = p.button_text.hsla();
         c.popover = p.surface.hsla();
         c.popover_foreground = p.text.hsla();
+
+        // Controls the gallery draws with kit colours: default button, list,
+        // table, tabs, progress and the muted fill.
+        c.button = p.surface.hsla();
+        c.button_hover = p.accent_subtle.hsla();
+        c.button_active = p.divider.hsla();
+        c.button_foreground = p.text.hsla();
+        c.secondary = p.surface.hsla();
+        c.secondary_hover = p.accent_subtle.hsla();
+        c.secondary_active = p.divider.hsla();
+        c.secondary_foreground = p.text.hsla();
+        c.muted = p.divider.hsla();
+        c.selection = p.accent_subtle.hsla();
+        c.caret = p.text.hsla();
+        c.progress_bar = p.button.hsla();
+        c.list = p.surface.hsla();
+        c.list_even = p.surface.hsla();
+        c.list_head = p.surface.hsla();
+        c.list_hover = p.accent_subtle.hsla();
+        c.list_active = p.accent_subtle.hsla();
+        c.list_active_border = p.accent.hsla();
+        c.table = p.surface.hsla();
+        c.table_even = p.surface.hsla();
+        c.table_head = p.background.hsla();
+        c.table_head_foreground = p.text_secondary.hsla();
+        c.table_foot = p.background.hsla();
+        c.table_foot_foreground = p.text_secondary.hsla();
+        c.table_hover = p.accent_subtle.hsla();
+        c.table_active = p.accent_subtle.hsla();
+        c.table_active_border = p.accent.hsla();
+        c.table_row_border = p.divider.hsla();
+        c.tab = p.background.hsla();
+        c.tab_bar = p.background.hsla();
+        c.tab_bar_segmented = p.accent_subtle.hsla();
+        c.tab_active = p.surface.hsla();
+        c.tab_active_foreground = p.text.hsla();
+        c.tab_foreground = p.text_secondary.hsla();
     });
 }

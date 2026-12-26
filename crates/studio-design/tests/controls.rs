@@ -13,7 +13,7 @@ use gpui_kit::{
 use studio_design::{
     Appearance, UiFont,
     controls::{self, State},
-    gallery::{self, Gallery, Kind},
+    gallery::{self, CHECKED_LABEL, Gallery, Kind, SELECTED_LABEL},
     kit,
     tokens::size::TARGET_MIN,
 };
@@ -195,10 +195,138 @@ fn open_dialog_is_a_named_dialog(cx: &mut TestAppContext) {
     .unwrap();
 }
 
-/// Frames the window still asks for after `rounds` renders.
+/// Presses Tab until the element named `label` has focus.
+fn tab_to(label: &str, handle: AnyWindowHandle, cx: &mut TestAppContext) {
+    for _ in 0..120 {
+        let focused = cx
+            .update_window(handle, |_, window, cx| {
+                window.press("tab", cx);
+                window.render_frame(cx);
+                window
+                    .elements()
+                    .into_iter()
+                    .any(|e| e.try_focused() == Ok(Some(true)) && e.label() == Some(label))
+            })
+            .unwrap();
+        if focused {
+            return;
+        }
+    }
+    panic!("Tab did not reach {label}");
+}
+
+fn activated(gallery: &Entity<Gallery>, cx: &mut TestAppContext) -> Option<String> {
+    gallery.read_with(cx, |g, _| g.activated().map(str::to_owned))
+}
+
+#[gpui_kit::test]
+fn pressed_checkbox_and_row_are_the_default_look(cx: &mut TestAppContext) {
+    let (handle, _) = open(cx, true);
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let checkbox = |state| window.find_by_label(&gallery::cell_label(Kind::Checkbox, state));
+        let row = |state| window.find_by_label(&gallery::cell_label(Kind::ListRow, state));
+        // The checked box and the selected row sit in the Default cell.
+        let checked = window.find_by_label(CHECKED_LABEL);
+        assert_eq!(checked.role(), Some(Role::CheckBox));
+        assert_eq!(checked.checked(), Some(true), "the checked box");
+        let selected = window.find_by_label(SELECTED_LABEL);
+        assert_eq!(selected.role(), Some(Role::ListItem));
+        assert_eq!(selected.selected(), Some(true), "the selected row");
+        for state in State::ALL {
+            assert_ne!(checkbox(state).checked(), Some(true), "{state:?} checkbox");
+            assert_ne!(row(state).selected(), Some(true), "{state:?} row");
+        }
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn every_gallery_element_fits_the_window(cx: &mut TestAppContext) {
+    let (handle, _) = open(cx, true);
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let height: f32 = gallery::window_size().height.into();
+        let pad = studio_design::tokens::spacing::XL;
+        let bottom = window
+            .elements()
+            .into_iter()
+            .map(|e| f32::from(e.bounds().bottom()))
+            .fold(0.0, f32::max);
+        assert!(
+            bottom + pad <= height,
+            "content reaches {bottom} px (plus {pad} px padding) of {height}"
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_button_runs_its_handler_on_click_enter_and_space(cx: &mut TestAppContext) {
+    let (handle, gallery) = open(cx, true);
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("Button Default", cx);
+    })
+    .unwrap();
+    assert_eq!(activated(&gallery, cx).as_deref(), Some("Button Default"));
+    for key in ["enter", "space"] {
+        // Activate another control first, so the change is the key's.
+        cx.update_window(handle, |_, window, cx| window.click("Button Hover", cx))
+            .unwrap();
+        assert_eq!(activated(&gallery, cx).as_deref(), Some("Button Hover"));
+        tab_to("Button Default", handle, cx);
+        cx.update_window(handle, |_, window, cx| window.press(key, cx))
+            .unwrap();
+        assert_eq!(
+            activated(&gallery, cx).as_deref(),
+            Some("Button Default"),
+            "{key}"
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn a_list_row_runs_its_handler_on_click_enter_and_space(cx: &mut TestAppContext) {
+    let (handle, gallery) = open(cx, true);
+    let row = gallery::cell_label(Kind::ListRow, State::Default);
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click(row.clone(), cx);
+    })
+    .unwrap();
+    assert_eq!(activated(&gallery, cx).as_deref(), Some(row.as_str()));
+    for key in ["enter", "space"] {
+        cx.update_window(handle, |_, window, cx| window.click("Button Hover", cx))
+            .unwrap();
+        assert_eq!(activated(&gallery, cx).as_deref(), Some("Button Hover"));
+        tab_to(&row, handle, cx);
+        cx.update_window(handle, |_, window, cx| window.press(key, cx))
+            .unwrap();
+        assert_eq!(
+            activated(&gallery, cx).as_deref(),
+            Some(row.as_str()),
+            "{key}"
+        );
+    }
+    // A disabled row does nothing.
+    let disabled = gallery::cell_label(Kind::ListRow, State::Disabled);
+    cx.update_window(handle, |_, window, cx| window.click("Button Hover", cx))
+        .unwrap();
+    cx.update_window(handle, |_, window, cx| window.click(disabled.clone(), cx))
+        .unwrap();
+    assert_eq!(activated(&gallery, cx).as_deref(), Some("Button Hover"));
+}
+
+/// One frame of a 60 Hz display.
+const FRAME: Duration = Duration::from_millis(16);
+
+/// Frames the window still asks for over `rounds` renders, each one a frame
+/// later than the one before, so springs and transitions really run.
 fn frames_asked(handle: AnyWindowHandle, rounds: usize, cx: &mut TestAppContext) -> usize {
     let mut asked = 0;
     for _ in 0..rounds {
+        cx.executor().advance_clock(FRAME);
         cx.run_until_parked();
         asked += cx
             .update_window(handle, |_, window, cx| {
@@ -218,32 +346,44 @@ fn settle(handle: AnyWindowHandle, cx: &mut TestAppContext) {
     }
 }
 
-fn click_center(label: &str, scope: &str, window: &mut gpui_kit::Window, cx: &mut gpui_kit::App) {
-    let b = window
-        .within(scope.to_owned())
-        .find_by_label(label)
-        .bounds();
+fn click_at(
+    b: gpui_kit::Bounds<gpui_kit::Pixels>,
+    window: &mut gpui_kit::Window,
+    cx: &mut gpui_kit::App,
+) {
     let at = b.center();
     window.pointer_move(at, None, cx);
     window.pointer_down(at, MouseButton::Left, cx);
     window.pointer_up(at, MouseButton::Left, cx);
 }
 
-/// The four changes the motion tests make.
+fn click_center(label: &str, scope: &str, window: &mut gpui_kit::Window, cx: &mut gpui_kit::App) {
+    let b = window
+        .within(scope.to_owned())
+        .find_by_label(label)
+        .bounds();
+    click_at(b, window, cx);
+}
+
+/// The changes the motion tests make.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Change {
     Checkbox,
     Tab,
     Notification,
     Progress,
+    Dialog,
+    Select,
 }
 
 impl Change {
-    const ALL: [Change; 4] = [
+    const ALL: [Change; 6] = [
         Change::Checkbox,
         Change::Tab,
         Change::Notification,
         Change::Progress,
+        Change::Dialog,
+        Change::Select,
     ];
 
     fn apply(self, handle: AnyWindowHandle, gallery: &Entity<Gallery>, cx: &mut TestAppContext) {
@@ -256,7 +396,24 @@ impl Change {
                     window.push_notification(Notification::info("Saved"), cx);
                 }
                 Change::Progress => gallery.update(cx, |g, cx| g.set_progress(90.0, cx)),
+                Change::Dialog => {
+                    controls::open_dialog(window, cx, "Remove book?", "Gone.", "Remove");
+                }
+                Change::Select => {
+                    let b = window.find("Select Default".to_owned()).bounds();
+                    click_at(b, window, cx);
+                }
             }
+        })
+        .unwrap();
+    }
+
+    /// Closes what the change opened, so the next change starts clean.
+    fn undo(self, handle: AnyWindowHandle, cx: &mut TestAppContext) {
+        cx.update_window(handle, |_, window, cx| match self {
+            Change::Dialog => window.close_dialog(cx),
+            Change::Select => window.press("escape", cx),
+            _ => {}
         })
         .unwrap();
     }
@@ -265,21 +422,30 @@ impl Change {
 #[gpui_kit::test]
 fn with_reduced_motion_nothing_animates(cx: &mut TestAppContext) {
     let (handle, gallery) = open(cx, true);
-    // The first frame places the tab indicators; that is layout, asked once.
-    frames_asked(handle, 1, cx);
-    assert_eq!(frames_asked(handle, 3, cx), 0, "idle gallery");
     for change in Change::ALL {
+        settle(handle, cx);
+        assert_eq!(
+            frames_asked(handle, 3, cx),
+            0,
+            "{change:?}: a settled gallery is idle"
+        );
         change.apply(handle, &gallery, cx);
+        // A tab change asks for one layout frame even with reduced motion: the
+        // kit re-renders the bar once when the selected tab is measured away
+        // from its indicator (gpui-component-1.1.0 src/tab/tab_bar.rs:830-846).
+        // That frame places the indicator; nothing animates after it.
+        let layout = usize::from(change == Change::Tab);
         let first = frames_asked(handle, 1, cx);
-        if change != Change::Tab {
-            assert_eq!(first, 0, "{change:?}");
-        }
-        // A tab change moves the indicator once; nothing follows it.
+        assert!(
+            first <= layout,
+            "{change:?}: {first} frames after the change"
+        );
         assert_eq!(
             frames_asked(handle, 3, cx),
             0,
             "{change:?}: frames after the first"
         );
+        change.undo(handle, cx);
     }
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
@@ -295,14 +461,12 @@ fn with_reduced_motion_nothing_animates(cx: &mut TestAppContext) {
     .unwrap();
 }
 
-/// With motion on, a change keeps asking for frames until its animation ends.
-/// The tab indicator is the exception: the test clock never moves its spring
-/// (one layout frame, as with reduced motion), so tabs are not part of this
-/// check.
+/// With motion on, every change keeps asking for frames until its animation
+/// ends.
 #[gpui_kit::test]
 fn without_reduced_motion_the_same_changes_animate(cx: &mut TestAppContext) {
     let (handle, gallery) = open(cx, false);
-    for change in Change::ALL.into_iter().filter(|c| *c != Change::Tab) {
+    for change in Change::ALL {
         settle(handle, cx);
         assert_eq!(
             frames_asked(handle, 2, cx),
@@ -310,10 +474,10 @@ fn without_reduced_motion_the_same_changes_animate(cx: &mut TestAppContext) {
             "{change:?}: a settled gallery is idle"
         );
         change.apply(handle, &gallery, cx);
-        frames_asked(handle, 1, cx);
         assert!(
-            frames_asked(handle, 2, cx) > 0,
+            frames_asked(handle, 3, cx) > 0,
             "{change:?} keeps asking for frames"
         );
+        change.undo(handle, cx);
     }
 }

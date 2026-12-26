@@ -1,14 +1,18 @@
 //! Renders the control gallery offscreen with the real renderer (Metal on
 //! macOS, wgpu on Linux) in light and dark, and checks the pixels.
 //!
-//! - The focus ring of the Focus-state button, and of a button the keyboard
-//!   focused, must be a 3 px band of the ring colour at half strength just
-//!   outside the control (macOS and Linux).
+//! - The focus ring of the Focus-state button, of a button the keyboard
+//!   focused and of the list row the keyboard reached must be a 3 px band of
+//!   the ring colour at half strength just outside the control, with 3:1
+//!   contrast against the background (macOS and Linux).
 //! - On Linux the image is compared with `tests/reference/gallery-*.png` (at
 //!   most 0.5 % of pixels may differ by more than 8 in a channel).
 //! - Linux needs Mesa Vulkan drivers, so it runs only with
 //!   `STUDIO_DESIGN_IMAGE_TEST=1` (set in `.github/workflows/ui-tests.yml`).
 //! - `STUDIO_DESIGN_IMAGE_OUT=<dir>` keeps the images (the CI artifact).
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+mod common;
 
 fn main() {
     #[cfg(target_os = "linux")]
@@ -24,15 +28,17 @@ fn main() {
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 mod shots {
-    use std::{path::PathBuf, sync::Arc};
+    use std::sync::Arc;
 
+    use super::common::{name, out_dir, ready};
     use gpui_kit::{
         AnyWindowHandle, AppContext as _, Bounds, HeadlessAppContext, WindowBounds, WindowOptions,
         assets::Assets,
         test::{TestQueryExt as _, TestWindowExt as _},
     };
     use studio_design::{
-        Appearance, UiFont,
+        Appearance, Rgb, UiFont,
+        color::contrast_ratio,
         controls::State,
         fonts,
         gallery::{self, Gallery, Kind},
@@ -41,34 +47,10 @@ mod shots {
 
     /// Colour distance allowed from the expected ring blend, per channel.
     const RING_TOLERANCE: u8 = 12;
-    /// How far the ring must be from the cell background, per channel (at
-    /// least one channel).
-    const RING_CONTRAST: u8 = 20;
-
-    fn ready<T: 'static>(task: gpui_kit::Task<T>) -> T {
-        use std::future::Future as _;
-        let mut task = std::pin::pin!(task);
-        match task
-            .as_mut()
-            .poll(&mut std::task::Context::from_waker(std::task::Waker::noop()))
-        {
-            std::task::Poll::Ready(output) => output,
-            std::task::Poll::Pending => panic!("the task has not finished"),
-        }
-    }
-
-    fn name(appearance: Appearance) -> &'static str {
-        match appearance {
-            Appearance::Light => "light",
-            Appearance::Dark => "dark",
-        }
-    }
-
-    fn out_dir() -> Option<PathBuf> {
-        let dir = PathBuf::from(std::env::var_os("STUDIO_DESIGN_IMAGE_OUT")?);
-        std::fs::create_dir_all(&dir).expect("create the image output folder");
-        Some(dir)
-    }
+    /// Least contrast of the ring against the cell background (WCAG 1.4.11).
+    const RING_CONTRAST: f64 = 3.0;
+    /// Most Tab presses to reach a control.
+    const MAX_TABS: usize = 120;
 
     fn open(cx: &mut HeadlessAppContext, appearance: Appearance) -> AnyWindowHandle {
         let opening = cx.update(|cx| {
@@ -118,7 +100,7 @@ mod shots {
 
     /// Checks the 3 px ring band around `bounds` (logical pixels): the middle
     /// of each side, 1.5 px outside, must be the ring colour at half strength
-    /// over the background, and clearly unlike the background.
+    /// over the background, with 3:1 contrast against the background.
     fn check_ring(
         what: &str,
         appearance: Appearance,
@@ -150,7 +132,6 @@ mod shots {
                 want(ring.g(), bg.g()),
                 want(ring.b(), bg.b()),
             ];
-            let background = [bg.r(), bg.g(), bg.b()];
             if (0..3).any(|c| p[c].abs_diff(expected[c]) > RING_TOLERANCE) {
                 return Err(format!(
                     "{} {what}: {side} band is {:?}, expected about {expected:?}",
@@ -158,9 +139,11 @@ mod shots {
                     &p.0[..3]
                 ));
             }
-            if (0..3).all(|c| p[c].abs_diff(background[c]) < RING_CONTRAST) {
+            let sampled = Rgb(u32::from(p[0]) << 16 | u32::from(p[1]) << 8 | u32::from(p[2]));
+            let ratio = contrast_ratio(sampled, bg);
+            if ratio < RING_CONTRAST {
                 return Err(format!(
-                    "{} {what}: {side} band {:?} is not clearly unlike the background {background:?}",
+                    "{} {what}: {side} band {:?} has {ratio:.2}:1 against the background, needs {RING_CONTRAST}:1",
                     name(appearance),
                     &p.0[..3]
                 ));
@@ -169,47 +152,20 @@ mod shots {
         Ok(())
     }
 
-    #[cfg(target_os = "linux")]
-    fn compare_reference(appearance: Appearance, img: &image::RgbaImage) -> Result<String, String> {
-        let file = format!("gallery-{}.png", name(appearance));
-        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/reference")
-            .join(&file);
-        let reference = image::open(&path).map_err(|_| {
-            format!(
-                "missing reference {}: take the gallery artifact of the CI run and commit it to crates/studio-design/tests/reference/",
-                path.display()
-            )
-        })?;
-        let reference = reference.to_rgba8();
-        if (reference.width(), reference.height()) != (img.width(), img.height()) {
-            return Err(format!("{file}: size differs from the reference"));
-        }
-        let mut diff = image::RgbaImage::new(img.width(), img.height());
-        let mut differing = 0usize;
-        for (x, y, p) in img.enumerate_pixels() {
-            let r = reference.get_pixel(x, y);
-            let bad = (0..4).any(|c| p[c].abs_diff(r[c]) > 8);
-            if bad {
-                differing += 1;
-                diff.put_pixel(x, y, image::Rgba([255, 0, 0, 255]));
-            } else {
-                diff.put_pixel(x, y, image::Rgba([0, 0, 0, 255]));
-            }
-        }
-        let total = (img.width() * img.height()) as usize;
-        if differing * 1000 > total * 5 {
-            if let Some(dir) = out_dir() {
-                diff.save(dir.join(format!("gallery-{}-diff.png", name(appearance))))
-                    .expect("save the diff image");
-            }
-            return Err(format!(
-                "{file}: {differing} of {total} pixels differ from the reference (limit 0.5 %)"
-            ));
-        }
-        Ok(format!(
-            "{differing} of {total} pixels differ from the reference"
-        ))
+    /// The name and bounds of the focused elements.
+    fn focused(
+        cx: &mut HeadlessAppContext,
+        handle: AnyWindowHandle,
+    ) -> Vec<(String, Bounds<gpui_kit::Pixels>)> {
+        cx.update_window(handle, |_, window, _| {
+            window
+                .elements()
+                .into_iter()
+                .filter(|e| e.try_focused() == Ok(Some(true)))
+                .map(|e| (e.label().unwrap_or("(no name)").to_owned(), e.bounds()))
+                .collect::<Vec<_>>()
+        })
+        .unwrap()
     }
 
     pub fn run() {
@@ -247,18 +203,9 @@ mod shots {
             cx.update_window(handle, |_, window, cx| window.press("tab", cx))
                 .unwrap();
             render(&mut cx, handle);
-            let focused = cx
-                .update_window(handle, |_, window, _| {
-                    window
-                        .elements()
-                        .into_iter()
-                        .filter(|e| e.try_focused() == Ok(Some(true)))
-                        .map(|e| (e.label().unwrap_or("(no name)").to_owned(), e.bounds()))
-                        .collect::<Vec<_>>()
-                })
-                .unwrap();
+            let first = focused(&mut cx, handle);
             let keyboard = capture(&mut cx, handle);
-            match focused.as_slice() {
+            match first.as_slice() {
                 [(label, bounds)] => {
                     if let Err(e) = check_ring(
                         &format!("keyboard focus on {label}"),
@@ -276,11 +223,44 @@ mod shots {
                 )),
             }
 
+            // Tab on to the list row: its ring is the crate's own, not the kit's.
+            let row = gallery::cell_label(Kind::ListRow, State::Default);
+            let mut reached = None;
+            for _ in 0..MAX_TABS {
+                cx.update_window(handle, |_, window, cx| window.press("tab", cx))
+                    .unwrap();
+                render(&mut cx, handle);
+                if let [(label, bounds)] = focused(&mut cx, handle).as_slice()
+                    && *label == row
+                {
+                    reached = Some(*bounds);
+                    break;
+                }
+            }
+            match reached {
+                Some(bounds) => {
+                    let shot = capture(&mut cx, handle);
+                    if let Err(e) = check_ring(
+                        &format!("keyboard focus on {row}"),
+                        appearance,
+                        &shot,
+                        bounds,
+                    ) {
+                        failures.push(e);
+                    }
+                }
+                None => failures.push(format!(
+                    "{}: Tab did not reach {row} in {MAX_TABS} presses",
+                    name(appearance)
+                )),
+            }
+
             #[cfg(target_os = "linux")]
-            let detail = compare_reference(appearance, &img).unwrap_or_else(|e| {
-                failures.push(e);
-                String::from("reference check failed")
-            });
+            let detail = super::common::compare_reference("gallery", appearance, &img)
+                .unwrap_or_else(|e| {
+                    failures.push(e);
+                    String::from("reference check failed")
+                });
             #[cfg(not(target_os = "linux"))]
             let detail = String::from("focus rings only; Metal output is not compared");
             println!(

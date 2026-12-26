@@ -12,15 +12,14 @@
 //! - Forced Hover and Pressed use exactly the theme colours the kit uses for
 //!   that control's live hover and active look (for the button
 //!   `button_primary_hover` and `button_primary_active`, for the list row
-//!   `list_hover` and `list_active`), never invented ones.
+//!   `list_hover`), never invented ones. The checkbox and the list row have no
+//!   pressed look in the kit, so their Pressed is the Default look.
 //! - Disabled and Error are also the real states screens use.
 
-use std::sync::Arc;
-
 use gpui::{
-    AnyElement, App, AppContext as _, Div, ElementId, Entity, InteractiveElement as _, IntoElement,
-    ParentElement, Pixels, Role, SharedString, StatefulInteractiveElement as _, Styled, Window,
-    div, prelude::FluentBuilder as _, px,
+    AnyElement, App, AppContext as _, ClickEvent, Div, ElementId, Entity, InteractiveElement as _,
+    IntoElement, ParentElement, Pixels, Role, SharedString, StatefulInteractiveElement as _,
+    Styled, Window, div, prelude::FluentBuilder as _, px,
 };
 use gpui_kit::{
     TestSupportExt as _,
@@ -151,13 +150,14 @@ fn ringed(child: impl IntoElement, state: State, radius: Pixels, cx: &App) -> An
     }
 }
 
-type ClickHandler = Arc<dyn Fn(&gpui::ClickEvent, &mut Window, &mut App)>;
-
-fn button_with(
+/// A primary button named `label`. Error is the danger variant plus an alert
+/// icon. `on_click` runs on a pointer click and on Enter or Space when the
+/// button has focus; a disabled button never runs it.
+pub fn button(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
     state: State,
-    on_click: Option<ClickHandler>,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     cx: &App,
 ) -> AnyElement {
     let theme = cx.theme();
@@ -166,9 +166,7 @@ fn button_with(
         .with_size(Size::Medium)
         .min_w(px(size::TARGET_MIN))
         .label(label)
-        .when_some(on_click, |this, on_click| {
-            this.on_click(move |event, window, cx| on_click(event, window, cx))
-        });
+        .on_click(on_click);
     let button = match state {
         State::Hover => button.bg(theme.button_primary_hover),
         State::Pressed => button.bg(theme.button_primary_active),
@@ -180,19 +178,9 @@ fn button_with(
     ringed(button, state, theme_radius(cx), cx)
 }
 
-/// A primary button named `label`. Error is the danger variant plus an alert
-/// icon.
-pub fn button(
-    id: impl Into<ElementId>,
-    label: impl Into<SharedString>,
-    state: State,
-    cx: &App,
-) -> AnyElement {
-    button_with(id, label, state, None, cx)
-}
-
 /// A text field with its visible `label` above and the same text as its
-/// accessible name. Error is a danger border and `error` below it.
+/// accessible name. Error is a danger border and `error` below it. The kit
+/// input has no accessible description, so the error is a separate label node.
 pub fn field(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
@@ -226,7 +214,8 @@ pub fn field(
 /// The items of a [`select`].
 pub type SelectItems = gpui_kit::component::select::SearchableVec<SharedString>;
 
-/// A drop-down over a few items, labelled like [`field`].
+/// A drop-down over a few items, labelled like [`field`]; its error is a
+/// separate label node for the same reason.
 pub fn select(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
@@ -286,14 +275,19 @@ pub fn checkbox(
 }
 
 /// A focusable list row named `label`. Selected rows carry a check mark.
-/// Hover and Pressed use the kit's list hover and active colours; Error shows
-/// `error` on the right. The live keyboard focus draws [`focus_ring`].
+/// Hover uses the kit's list hover colour; Error shows `error` on the right.
+/// The row has no pressed look. `on_click` runs on a pointer click and on
+/// Enter or Space when the row has focus; a disabled row never runs it. The
+/// live keyboard focus draws [`focus_ring`].
+// Same argument order as the other controls, plus the click handler and window.
+#[allow(clippy::too_many_arguments)]
 pub fn list_row(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
     selected: bool,
     state: State,
     error: impl Into<SharedString>,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
@@ -311,7 +305,7 @@ pub fn list_row(
         .rounded(radius)
         .disabled(state == State::Disabled)
         .when(state == State::Hover, |this| this.bg(theme.list_hover))
-        .selected(selected || state == State::Pressed)
+        .selected(selected)
         .confirmed(selected)
         .check_icon(IconName::Check)
         .child(
@@ -333,6 +327,7 @@ pub fn list_row(
         .w_full()
         .h(px(size::CONTROL_HEIGHT))
         .rounded(radius)
+        .when(state != State::Disabled, |this| this.on_click(on_click))
         .child(item);
     if state == State::Focus || focus_visible {
         focus_ring(row, radius, cx).into_any_element()
@@ -457,6 +452,10 @@ pub struct DialogParts {
     pub footer: AnyElement,
 }
 
+fn close_dialog(_: &ClickEvent, window: &mut Window, cx: &mut App) {
+    window.close_dialog(cx);
+}
+
 /// Body text and a footer with Cancel and the primary `action`. `state`
 /// applies to the primary action; both buttons close the open dialog.
 pub fn dialog_content(
@@ -465,7 +464,6 @@ pub fn dialog_content(
     state: State,
     cx: &App,
 ) -> DialogParts {
-    let close: ClickHandler = Arc::new(|_, window, cx| window.close_dialog(cx));
     let body = div().child(message.into()).into_any_element();
     let footer = h_flex()
         .justify_end()
@@ -475,12 +473,9 @@ pub fn dialog_content(
                 .with_size(Size::Medium)
                 .min_w(px(size::TARGET_MIN))
                 .label("Cancel")
-                .on_click({
-                    let close = close.clone();
-                    move |event, window, cx| close(event, window, cx)
-                }),
+                .on_click(close_dialog),
         )
-        .child(button_with("action", action, state, Some(close), cx))
+        .child(button("action", action, state, close_dialog, cx))
         .into_any_element();
     DialogParts { body, footer }
 }
