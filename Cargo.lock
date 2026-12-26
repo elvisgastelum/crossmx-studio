@@ -7059,6 +7059,10 @@ dependencies = [
 name = "studio-fake-reader"
 version = "0.0.0"
 dependencies = [
+ "mdns-sd",
+ "serde_json",
+ "sha2",
+ "tempfile",
  "tokio",
 ]
 

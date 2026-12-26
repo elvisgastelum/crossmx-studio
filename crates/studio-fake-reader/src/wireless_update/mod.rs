@@ -1,1 +1,1 @@
-//! wireless update area.
+//! Wireless firmware update endpoints. Empty for now.
