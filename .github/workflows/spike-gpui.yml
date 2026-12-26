@@ -83,11 +83,12 @@ jobs:
         run: |
           export XDG_RUNTIME_DIR="$(mktemp -d)"
           chmod 700 "$XDG_RUNTIME_DIR"
+          echo "xwayland disable" > "$RUNNER_TEMP/sway.conf"
           WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 \
-            sway --config /dev/null &
+            sway --config "$RUNNER_TEMP/sway.conf" &
           socket=""
           for _ in $(seq 50); do
-            socket="$(cd "$XDG_RUNTIME_DIR" && ls wayland-* 2>/dev/null | grep -v lock | head -n1)"
+            socket="$(cd "$XDG_RUNTIME_DIR" && ls wayland-* 2>/dev/null | grep -v lock | head -n1)" || true
             [ -n "$socket" ] && break
             sleep 0.2
           done
