@@ -119,4 +119,10 @@ async fn existing_names_ignore_case_like_fat() {
     let reply = upload(r.http_addr(), "overwrite=1", "A.EPUB", b"new").await;
     expect(reply, 200, "File uploaded successfully: A.EPUB").await;
     assert_eq!(read(&r, "a.epub"), b"new");
+    // The entry keeps its name on disk on every OS.
+    let names: Vec<_> = std::fs::read_dir(r.sd_root())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert_eq!(names, ["a.epub"]);
 }

@@ -25,21 +25,33 @@ impl Sd {
         &self.root
     }
 
-    /// The entry at `web_path`, matching its last name without case as FAT
-    /// does, or `None` when nothing is there.
+    /// The entry at `web_path` under its name on disk, matching the last name
+    /// without case as FAT does, or `None` when nothing is there.
     pub async fn find(&self, web_path: &str) -> Option<PathBuf> {
         let exact = self.fs_path(web_path);
-        if tokio::fs::try_exists(&exact).await.unwrap_or(false) {
-            return Some(exact);
-        }
-        let name = exact.file_name()?.to_str()?.to_owned();
-        let mut entries = tokio::fs::read_dir(exact.parent()?).await.ok()?;
-        while let Ok(Some(entry)) = entries.next_entry().await {
-            if entry.file_name().to_str()?.eq_ignore_ascii_case(&name) {
-                return Some(entry.path());
+        if let (Some(parent), Some(name)) = (exact.parent(), exact.file_name())
+            && let Ok(mut entries) = tokio::fs::read_dir(parent).await
+        {
+            let mut folded = None;
+            while let Ok(Some(entry)) = entries.next_entry().await {
+                let entry_name = entry.file_name();
+                if entry_name == name {
+                    return Some(entry.path());
+                }
+                let same = entry_name.to_str().zip(name.to_str());
+                if folded.is_none() && same.is_some_and(|(a, b)| a.eq_ignore_ascii_case(b)) {
+                    folded = Some(entry.path());
+                }
+            }
+            if folded.is_some() {
+                return folded;
             }
         }
-        None
+        // The folder could not be listed: fall back to the host's own lookup.
+        tokio::fs::try_exists(&exact)
+            .await
+            .unwrap_or(false)
+            .then_some(exact)
     }
 
     /// Maps a normalized web path into the folder. Each name is cut as SdFat

@@ -548,3 +548,18 @@ async fn names_ignore_case_like_fat_on_every_os() {
     let reply = post(&r, "/mkdir", &[("name", "a.EPUB")]).await;
     is(&reply, 400, "Folder already exists");
 }
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_non_utf8_sibling_does_not_hide_a_case_match() {
+    use std::os::unix::ffi::OsStrExt;
+    let r = reader().await;
+    put(&r, "A.epub", b"a");
+    std::fs::write(
+        r.sd_root().join(std::ffi::OsStr::from_bytes(b"\xff.epub")),
+        b"x",
+    )
+    .unwrap();
+    let reply = post(&r, "/rename", &[("path", "/A.epub"), ("name", "a.epub")]).await;
+    is(&reply, 409, "Target already exists");
+}
