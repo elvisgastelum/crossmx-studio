@@ -47,9 +47,11 @@ headless Sway, both on Mesa lavapipe).
 ## Results
 
 Sources: **Mac** = the owner's Mac (Apple silicon, 120 Hz display, macOS,
-built with Command Line Tools only, so with runtime shaders). **CI** = GitHub
+built with Command Line Tools only, so with runtime shaders), run by the agent
+on 2026-12-26 with no CI log to show. **CI** = GitHub
 Actions "Spike GPUI" runs 51994006139 and 51997613651 on PR #4 (VMs; the
-Linux runs use software rendering).
+Linux runs use software rendering). Run 1 is 51994006139, run 2 is
+51997613651.
 
 | Check | Result | Evidence |
 | --- | --- | --- |
@@ -58,7 +60,7 @@ Linux runs use software rendering).
 | Opens on Ubuntu X11 | **pass (Xvfb only)** | CI: `opened: yes (linux X11)` under Xvfb. Not seen on a real Ubuntu desktop |
 | Opens on Ubuntu Wayland | **pass (headless Sway only)** | CI: `opened: yes (linux Wayland)` under headless Sway, full `--measure` run. Not seen on GNOME Wayland |
 | List scrolls at 60 fps | **pass on macOS and Windows; not verified on Linux GPUs** | see [Scrolling](#scrolling) |
-| No repaint while idle | **pass** | 0 frames drawn and 0 renders in every idle window, on every run (Mac, macOS CI, Windows CI, X11 CI, Wayland CI) |
+| No repaint while idle | **pass** | 0 frames drawn and 0 renders in every idle window, on every run (Mac, macOS CI, Windows CI, X11 CI, Wayland CI). The text field was not focused; a blinking caret in a focused field was not measured |
 | Reduced motion read from the system | **pass on macOS; pass on Windows (one state); likely fails on Ubuntu 24.04 (not verified)** | see [Reduced motion](#reduced-motion) |
 | Window image test in Linux CI with Mesa | **pass** | CI `ubuntu-24.04`: `window_image: PASS (1440x1120, 443991 of 1612800 pixels drawn over the background)`; image kept as a workflow artifact |
 | Tokio result reaches the window through a channel and `cx.spawn` | **pass** | every `--measure` run: `tokio channel: 3 message(s) reached the window`, sent from thread `tokio-worker` |
@@ -77,16 +79,22 @@ builds and draws the virtual list. It is not a trackpad test.
 | Mac (release) | 120 Hz | 619 in 5.22 s (118.6 fps) | 619 / 0 | 2.21 ms | 5.46 ms |
 | CI `macos-15`, run 1 | 60 Hz | 301 in 5.01 s (60.1 fps) | 301 / 0 | 0.65 ms | 2.43 ms |
 | CI `macos-15`, run 2 | 60 Hz | 296 in 5.01 s (59.1 fps) | 294 / 2 | 2.45 ms | 23.63 ms |
-| CI `windows-latest` | 64 Hz | 299 in 5.01 s (59.6 fps) | 299 / 0 | 0.79 ms | 1.43 ms |
-| CI Ubuntu X11 (Xvfb, lavapipe) | unknown | 105 in 5.00 s (21 fps) | 105 / 0 | 0.68 ms | 0.73 ms |
-| CI Ubuntu Wayland (Sway, lavapipe) | unknown | 129 in 5.00 s (25.8 fps) | 129 / 0 | 1.01 ms | 1.05 ms |
+| CI `windows-latest`, run 1 | 64 Hz | 299 in 5.01 s (59.6 fps) | 299 / 0 | 0.79 ms | 1.43 ms |
+| CI `windows-latest`, run 2 | 64 Hz | 294 in 5.01 s (58.7 fps) | 294 / 0 | 0.80 ms | 1.27 ms |
+| CI Ubuntu X11 (Xvfb, lavapipe), run 2 | unknown | 105 in 5.00 s (21 fps) | 105 / 0 | 0.68 ms | 0.73 ms |
+| CI Ubuntu Wayland (Sway, lavapipe), run 2 | unknown | 129 in 5.00 s (25.8 fps) | 129 / 0 | 1.01 ms | 1.05 ms |
 
 On the Mac and on Windows every frame met the display's refresh. The second
 macOS CI run missed 2 of 296 refreshes, with one 23.6 ms draw, which fits a
 shared VM. On Linux the draw itself takes about 1 ms, but software Vulkan
 under Xvfb or headless Sway presents only 21 to 26 frames per second, so the
-CI number says nothing about a real GPU. Scrolling
-on a real Ubuntu desktop is an owner check.
+CI number says nothing about a real GPU. Scrolling on a real Ubuntu desktop is
+an owner check.
+
+The frame count follows the display's refresh rate, because the scroll asks
+for a frame on every refresh. The headroom is in the draw times: a draw p95
+of 2.5 ms or less leaves most of the 16.7 ms a 60 Hz frame allows. The run
+does not fail on fps, so this is evidence for the report, not a CI gate.
 
 ### Reduced motion
 
