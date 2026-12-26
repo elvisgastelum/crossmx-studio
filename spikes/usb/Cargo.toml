@@ -1,0 +1,22 @@
+[package]
+name = "usb-spike"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.101"
+license = "MIT"
+publish = false
+
+# Not a workspace member: the root Cargo.toml excludes spikes/.
+[workspace]
+
+[dependencies]
+# Same pins as the root workspace.
+espflash = { version = "=4.7.0", default-features = false, features = ["serialport"] }
+serialport = "=4.10.1"
+md-5 = "=0.11.0"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }

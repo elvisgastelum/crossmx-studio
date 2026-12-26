@@ -1,0 +1,50 @@
+name: USB spike
+
+on:
+  push:
+    branches: [main]
+    paths: ["spikes/usb/**", ".github/workflows/spike-usb.yml"]
+  pull_request:
+    paths: ["spikes/usb/**", ".github/workflows/spike-usb.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spike-usb-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  test:
+    name: spike usb (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: spikes/usb
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain
+        run: rustup toolchain install --profile minimal --component rustfmt,clippy
+      - name: Install Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libudev-dev
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: spikes/usb
+      - name: Format
+        run: cargo fmt --check
+      - name: Clippy
+        run: cargo clippy --all-targets --locked
+      - name: Test
+        run: cargo test --locked
