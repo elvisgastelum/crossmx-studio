@@ -133,13 +133,11 @@ mod sample {
             .expect("image buffer")
     }
 
-    fn check_swatches(appearance: Appearance, img: &image::RgbaImage) {
+    fn check_swatches(appearance: Appearance, img: &image::RgbaImage) -> Result<(), String> {
         let size = WINDOW as u32;
-        assert!(
-            img.width() >= size && img.height() >= size,
-            "{}: image is window-sized",
-            name(appearance)
-        );
+        if img.width() < size || img.height() < size {
+            return Err(format!("{}: image is not window-sized", name(appearance)));
+        }
         let scale = img.width() as f32 / WINDOW;
         for (i, (field, colour)) in appearance.palette().entries().iter().enumerate() {
             let (col, row) = ((i % PER_ROW) as f32, (i / PER_ROW) as f32);
@@ -147,15 +145,15 @@ mod sample {
             let y = PAD + row * (SWATCH + GAP) + SWATCH / 2.0;
             let p = img.get_pixel((x * scale) as u32, (y * scale) as u32);
             let want = [colour.r(), colour.g(), colour.b()];
-            for c in 0..3 {
-                assert!(
-                    p[c].abs_diff(want[c]) <= 2,
+            if (0..3).any(|c| p[c].abs_diff(want[c]) > 2) {
+                return Err(format!(
                     "{}: swatch {field} is {:?}, expected {want:?}",
                     name(appearance),
                     &p.0[..3]
-                );
+                ));
             }
         }
+        Ok(())
     }
 
     fn out_dir() -> Option<PathBuf> {
@@ -165,23 +163,21 @@ mod sample {
     }
 
     #[cfg(target_os = "linux")]
-    fn compare_reference(appearance: Appearance, img: &image::RgbaImage) -> String {
+    fn compare_reference(appearance: Appearance, img: &image::RgbaImage) -> Result<String, String> {
         let file = format!("token-sample-{}.png", name(appearance));
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("tests/reference")
             .join(&file);
-        let reference = image::open(&path).unwrap_or_else(|_| {
-            panic!(
+        let reference = image::open(&path).map_err(|_| {
+            format!(
                 "missing reference {}: take the token-sample artifact of the CI run and commit it to crates/studio-design/tests/reference/",
                 path.display()
             )
-        });
+        })?;
         let reference = reference.to_rgba8();
-        assert_eq!(
-            (reference.width(), reference.height()),
-            (img.width(), img.height()),
-            "{file}: size differs from the reference"
-        );
+        if (reference.width(), reference.height()) != (img.width(), img.height()) {
+            return Err(format!("{file}: size differs from the reference"));
+        }
         let mut diff = image::RgbaImage::new(img.width(), img.height());
         let mut differing = 0usize;
         for (x, y, p) in img.enumerate_pixels() {
@@ -200,9 +196,13 @@ mod sample {
                 diff.save(dir.join(format!("token-sample-{}-diff.png", name(appearance))))
                     .expect("save the diff image");
             }
-            panic!("{file}: {differing} of {total} pixels differ from the reference (limit 0.5 %)");
+            return Err(format!(
+                "{file}: {differing} of {total} pixels differ from the reference (limit 0.5 %)"
+            ));
         }
-        format!("{differing} of {total} pixels differ from the reference")
+        Ok(format!(
+            "{differing} of {total} pixels differ from the reference"
+        ))
     }
 
     pub fn run() {
@@ -215,24 +215,37 @@ mod sample {
             gpui_kit::init(cx);
             fonts::register(cx).expect("fonts register");
         });
+        // Render and save both appearances before failing, so the CI artifact
+        // always holds both images.
+        let mut failures = Vec::new();
         for appearance in [Appearance::Light, Appearance::Dark] {
             let img = capture(&mut cx, appearance);
-            check_swatches(appearance, &img);
             if let Some(dir) = out_dir() {
                 img.save(dir.join(format!("token-sample-{}.png", name(appearance))))
                     .expect("save the token sample");
             }
+            if let Err(e) = check_swatches(appearance, &img) {
+                failures.push(e);
+            }
             #[cfg(target_os = "linux")]
-            let detail = compare_reference(appearance, &img);
+            let detail = compare_reference(appearance, &img).unwrap_or_else(|e| {
+                failures.push(e);
+                String::from("reference check failed")
+            });
             #[cfg(not(target_os = "linux"))]
             let detail = String::from("swatches only; Metal output is not compared");
             println!(
-                "token_sample: PASS {} ({}x{}, {} swatches, {detail})",
+                "token_sample: done {} ({}x{}, {} swatches, {detail})",
                 name(appearance),
                 img.width(),
                 img.height(),
                 appearance.palette().entries().len()
             );
         }
+        assert!(
+            failures.is_empty(),
+            "token_sample failures:\n{}",
+            failures.join("\n")
+        );
     }
 }

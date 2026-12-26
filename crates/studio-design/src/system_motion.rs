@@ -9,9 +9,11 @@ pub fn parse_enable_animations(s: &str) -> Option<bool> {
     }
 }
 
-/// gpui reads the XDG portal `reduced-motion` key, which the Ubuntu 24.04
-/// portal (1.18.4) lacks. When gpui did not find it, ask GNOME instead.
-/// Does nothing outside Linux.
+/// gpui reads the XDG portal `reduced-motion` key. The portal may be missing
+/// (Ubuntu 24.04's 1.18.4 lacks the key) or may report false. Whenever
+/// `cx.reduce_motion()` is still false after `gpui_kit::init`, ask GNOME
+/// instead. The app calls this once at start-up, after `gpui_kit::init`; it
+/// runs `gsettings` once and blocks briefly. Does nothing outside Linux.
 #[cfg(target_os = "linux")]
 pub fn apply_system_reduced_motion(cx: &mut gpui::App) {
     if cx.reduce_motion() {

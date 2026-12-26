@@ -3,7 +3,7 @@
 pub mod color;
 pub mod fonts;
 pub mod kit;
-pub mod motion;
+pub mod system_motion;
 pub mod theme;
 pub mod tokens;
 

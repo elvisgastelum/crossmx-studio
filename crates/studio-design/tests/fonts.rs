@@ -8,11 +8,13 @@ use std::sync::Arc;
 
 use gpui::{Font, FontWeight, font};
 use gpui_kit::{HeadlessAppContext, assets::Assets, component::ActiveTheme as _};
-use studio_design::{Appearance, UiFont, fonts, kit, theme::DARK};
+use studio_design::{Appearance, Rgb, UiFont, color::contrast_ratio, fonts, kit, theme::DARK};
 
 fn context() -> HeadlessAppContext {
     HeadlessAppContext::with_platform(
-        gpui_kit::platform::current_platform(true).text_system(),
+        // Windows headless has no real text system (gpui_platform_windows-0.3.0
+        // src/platform.rs:64,195), so every font would resolve to FontId(1).
+        gpui_kit::platform::current_platform(!cfg!(target_os = "windows")).text_system(),
         Arc::new(Assets),
         || Ok(None),
     )
@@ -72,14 +74,61 @@ fn kit_theme_takes_the_tokens() {
     });
 }
 
+/// Every fill and foreground pair the crate sets reaches 4.5:1 in both modes.
+fn kit_pairs_have_contrast() {
+    let mut cx = context();
+    let mut failures = Vec::new();
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        for appearance in [Appearance::Light, Appearance::Dark] {
+            kit::apply(cx, appearance, UiFont::Inter);
+            let c = &cx.theme().colors;
+            let pairs = [
+                ("primary", c.primary, c.primary_foreground),
+                ("primary_hover", c.primary_hover, c.primary_foreground),
+                (
+                    "button_primary",
+                    c.button_primary,
+                    c.button_primary_foreground,
+                ),
+                (
+                    "button_primary_hover",
+                    c.button_primary_hover,
+                    c.button_primary_foreground,
+                ),
+                ("danger", c.danger, c.danger_foreground),
+                ("success", c.success, c.success_foreground),
+                ("info", c.info, c.info_foreground),
+                ("button_danger", c.button_danger, c.button_danger_foreground),
+                (
+                    "button_danger_hover",
+                    c.button_danger_hover,
+                    c.button_danger_foreground,
+                ),
+                ("background", c.background, c.foreground),
+                ("popover", c.popover, c.popover_foreground),
+                ("accent", c.accent, c.accent_foreground),
+            ];
+            for (name, fill, text) in pairs {
+                let ratio = contrast_ratio(Rgb::from_hsla(fill), Rgb::from_hsla(text));
+                if ratio < 4.5 {
+                    failures.push(format!("{appearance:?} {name}: {ratio:.2}:1"));
+                }
+            }
+        }
+    });
+    assert!(failures.is_empty(), "pairs below 4.5:1: {failures:?}");
+}
+
 fn main() {
-    let tests: [(&str, fn()); 3] = [
+    let tests: [(&str, fn()); 4] = [
         (
             "weights_resolve_to_bundled_faces",
             weights_resolve_to_bundled_faces,
         ),
         ("licence_texts_are_bundled", licence_texts_are_bundled),
         ("kit_theme_takes_the_tokens", kit_theme_takes_the_tokens),
+        ("kit_pairs_have_contrast", kit_pairs_have_contrast),
     ];
     for (name, test) in tests {
         test();

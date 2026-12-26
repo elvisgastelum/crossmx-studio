@@ -1,34 +1,44 @@
 //! Spacing, size, radius, border, type and motion tokens, in logical pixels.
 //! Everything sits on a 4 px grid; the 1 px hairline is the one exception.
 
-pub mod spacing {
-    pub const XS: f32 = 4.0;
-    pub const SM: f32 = 8.0;
-    pub const MD: f32 = 12.0;
-    pub const LG: f32 = 16.0;
-    pub const XL: f32 = 24.0;
-    pub const XXL: f32 = 32.0;
-    pub const XXXL: f32 = 48.0;
+/// Declares `pub const` f32 tokens and an `ALL` slice built from the same
+/// list, so a token cannot exist without being in the grid test.
+macro_rules! f32_tokens {
+    ($($(#[$doc:meta])* $name:ident = $value:expr;)+) => {
+        $($(#[$doc])* pub const $name: f32 = $value;)+
 
-    pub const ALL: &[f32] = &[XS, SM, MD, LG, XL, XXL, XXXL];
+        pub const ALL: &[f32] = &[$($name),+];
+    };
+}
+
+pub mod spacing {
+    f32_tokens! {
+        XS = 4.0;
+        SM = 8.0;
+        MD = 12.0;
+        LG = 16.0;
+        XL = 24.0;
+        XXL = 32.0;
+        XXXL = 48.0;
+    }
 }
 
 pub mod size {
-    /// Smallest pointer target (WCAG 2.2 target size).
-    pub const TARGET_MIN: f32 = 24.0;
-    pub const CONTROL_HEIGHT: f32 = 32.0;
-    pub const ICON: f32 = 16.0;
-    pub const ICON_LG: f32 = 24.0;
-
-    pub const ALL: &[f32] = &[TARGET_MIN, CONTROL_HEIGHT, ICON, ICON_LG];
+    f32_tokens! {
+        /// Smallest pointer target (WCAG 2.2 target size).
+        TARGET_MIN = 24.0;
+        CONTROL_HEIGHT = 32.0;
+        ICON = 16.0;
+        ICON_LG = 24.0;
+    }
 }
 
 pub mod radius {
-    pub const SM: f32 = 4.0;
-    pub const MD: f32 = 8.0;
-    pub const LG: f32 = 12.0;
-
-    pub const ALL: &[f32] = &[SM, MD, LG];
+    f32_tokens! {
+        SM = 4.0;
+        MD = 8.0;
+        LG = 12.0;
+    }
 }
 
 pub mod border {

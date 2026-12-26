@@ -48,8 +48,15 @@ pub fn apply(cx: &mut App, appearance: Appearance, font: UiFont) {
         c.accent_foreground = p.text.hsla();
         c.danger = p.danger.hsla();
         c.danger_hover = p.danger_hover.hsla();
+        c.danger_foreground = p.button_text.hsla();
+        c.button_danger = p.danger.hsla();
+        c.button_danger_hover = p.danger_hover.hsla();
+        c.button_danger_active = p.danger_hover.hsla();
+        c.button_danger_foreground = p.button_text.hsla();
         c.info = p.info.hsla();
+        c.info_foreground = p.button_text.hsla();
         c.success = p.accent.hsla();
+        c.success_foreground = p.button_text.hsla();
         c.popover = p.surface.hsla();
         c.popover_foreground = p.text.hsla();
     });

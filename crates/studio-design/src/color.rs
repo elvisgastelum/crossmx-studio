@@ -21,6 +21,13 @@ impl Rgb {
         gpui::rgb(self.0).into()
     }
 
+    /// The nearest 0xRRGGBB colour; alpha is ignored.
+    pub fn from_hsla(c: gpui::Hsla) -> Rgb {
+        let c = c.to_rgb();
+        let byte = |v: f32| u32::from((v * 255.0).round().clamp(0.0, 255.0) as u8);
+        Rgb(byte(c.r) << 16 | byte(c.g) << 8 | byte(c.b))
+    }
+
     /// WCAG relative luminance, from 0.0 (black) to 1.0 (white).
     pub fn relative_luminance(self) -> f64 {
         let linear = |c: u8| {
@@ -56,6 +63,13 @@ mod tests {
     #[test]
     fn same_colour_is_1() {
         assert!((contrast_ratio(Rgb(0x3d6652), Rgb(0x3d6652)) - 1.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn hsla_round_trips() {
+        for c in [Rgb(0x3d6652), Rgb(0x000000), Rgb(0xffffff), Rgb(0xc0392b)] {
+            assert_eq!(Rgb::from_hsla(c.hsla()), c);
+        }
     }
 
     #[test]
