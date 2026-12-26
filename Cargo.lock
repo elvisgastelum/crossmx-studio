@@ -7070,8 +7070,11 @@ dependencies = [
 name = "studio-protocol"
 version = "0.0.0"
 dependencies = [
+ "if-addrs",
  "mdns-sd",
  "reqwest 0.13.5",
+ "serde_json",
+ "studio-fake-reader",
  "tokio",
 ]
 
