@@ -474,10 +474,14 @@ fn without_reduced_motion_the_same_changes_animate(cx: &mut TestAppContext) {
             "{change:?}: a settled gallery is idle"
         );
         change.apply(handle, &gallery, cx);
-        assert!(
-            frames_asked(handle, 3, cx) > 0,
-            "{change:?} keeps asking for frames"
-        );
+        let frames = frames_asked(handle, 3, cx);
+        if change == Change::Tab {
+            // The default tab variant has no sliding indicator
+            // (gpui-component tab_bar.rs:345-348): only its layout frame.
+            assert_eq!(frames, 1, "Tab asks for one layout frame only");
+        } else {
+            assert!(frames > 0, "{change:?} keeps asking for frames");
+        }
         change.undo(handle, cx);
     }
 }
