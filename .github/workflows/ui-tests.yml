@@ -1,0 +1,57 @@
+name: UI tests
+
+# Renders the studio-design token sample offscreen on Ubuntu with Mesa
+# lavapipe (software Vulkan) and compares the light and dark images with
+# crates/studio-design/tests/reference/. The images are kept as an artifact;
+# to accept a change, commit them to that folder.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - "crates/studio-design/**"
+      - "assets/fonts/**"
+      - "Cargo.lock"
+      - ".github/workflows/ui-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ui-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  token-sample:
+    name: token sample image (ubuntu-24.04, Mesa)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain
+        run: rustup toolchain install --profile minimal
+      - name: Install Linux packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libfontconfig-dev \
+            libfreetype-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libxcb1-dev libx11-xcb-dev libvulkan1 libudev-dev libzstd-dev \
+            mesa-vulkan-drivers
+      - uses: Swatinem/rust-cache@v2
+      - name: Token sample image
+        env:
+          STUDIO_DESIGN_IMAGE_TEST: "1"
+          STUDIO_DESIGN_IMAGE_OUT: ${{ runner.temp }}/token-sample
+        run: cargo test -p studio-design --locked --test token_sample
+      - name: Keep the images
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: token-sample
+          path: ${{ runner.temp }}/token-sample
+          if-no-files-found: warn

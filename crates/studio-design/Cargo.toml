@@ -13,3 +13,19 @@ workspace = true
 [dependencies]
 gpui.workspace = true
 gpui-kit.workspace = true
+
+[dev-dependencies]
+gpui-kit = { workspace = true, features = ["test-support"] }
+image.workspace = true
+
+# Renders token samples offscreen with the real renderer (see the test header).
+[[test]]
+name = "token_sample"
+path = "tests/token_sample.rs"
+harness = false
+
+# Needs the real text system, which macOS creates only on the main thread.
+[[test]]
+name = "fonts"
+path = "tests/fonts.rs"
+harness = false
