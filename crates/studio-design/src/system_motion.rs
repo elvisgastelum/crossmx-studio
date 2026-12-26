@@ -1,4 +1,5 @@
-//! Reduced-motion fallback for Linux desktops whose portal lacks the setting.
+//! Reduced-motion fallback for Linux desktops: asks GNOME when gpui reports no
+//! reduced motion.
 
 /// Reads `enable-animations` output: `Some(true)`, `Some(false)` or `None`.
 pub fn parse_enable_animations(s: &str) -> Option<bool> {

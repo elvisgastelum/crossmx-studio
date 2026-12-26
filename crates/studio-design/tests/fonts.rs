@@ -97,6 +97,18 @@ fn kit_pairs_have_contrast() {
                     c.button_primary_foreground,
                 ),
                 ("danger", c.danger, c.danger_foreground),
+                ("danger_hover", c.danger_hover, c.danger_foreground),
+                ("primary_active", c.primary_active, c.primary_foreground),
+                (
+                    "button_primary_active",
+                    c.button_primary_active,
+                    c.button_primary_foreground,
+                ),
+                (
+                    "button_danger_active",
+                    c.button_danger_active,
+                    c.button_danger_foreground,
+                ),
                 ("success", c.success, c.success_foreground),
                 ("info", c.info, c.info_foreground),
                 ("button_danger", c.button_danger, c.button_danger_foreground),
