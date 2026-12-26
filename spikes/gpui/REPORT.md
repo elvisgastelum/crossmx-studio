@@ -81,7 +81,7 @@ builds and draws the virtual list. It is not a trackpad test.
 | CI `macos-15`, run 2 | 60 Hz | 296 in 5.01 s (59.1 fps) | 294 / 2 | 2.45 ms | 23.63 ms |
 | CI `windows-latest`, run 1 | 64 Hz | 299 in 5.01 s (59.6 fps) | 299 / 0 | 0.79 ms | 1.43 ms |
 | CI `windows-latest`, run 2 | 64 Hz | 294 in 5.01 s (58.7 fps) | 294 / 0 | 0.80 ms | 1.27 ms |
-| CI Ubuntu X11 (Xvfb, lavapipe), run 2 | unknown | 105 in 5.00 s (21 fps) | 105 / 0 | 0.68 ms | 0.73 ms |
+| CI Ubuntu X11 (Xvfb, lavapipe), run 2 | unknown | 105 in 5.00 s (21 fps) | 105 / 0 | 0.99 ms | 1.04 ms |
 | CI Ubuntu Wayland (Sway, lavapipe), run 2 | unknown | 129 in 5.00 s (25.8 fps) | 129 / 0 | 1.01 ms | 1.05 ms |
 
 On the Mac and on Windows every frame met the display's refresh. The second
