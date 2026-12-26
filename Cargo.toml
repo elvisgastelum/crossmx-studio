@@ -47,6 +47,12 @@ dirs = "=6.0.0"
 # Translations.
 rust-i18n = "=4.2.4"
 
+# Local log file and its cleaning rules (same versions gpui already pulls in).
+log = "=0.4.35"
+regex = "=1.13.2"
+# Keeps the computer awake during long tasks on macOS, Windows and Linux.
+keepawake = { version = "=0.6.1", default-features = false }
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 

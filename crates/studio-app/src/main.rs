@@ -1,8 +1,14 @@
 //! CrossMX Studio desktop app.
 
-pub mod runtime;
-pub mod screens;
-pub mod services;
-pub mod shell;
+use studio_app::runtime::Runtime;
+use studio_app::services::logs;
 
-fn main() {}
+fn main() {
+    if let Some(dir) = logs::default_dir()
+        && let Err(error) = logs::init(&dir, log::LevelFilter::Info)
+    {
+        eprintln!("logging to a file is off: {error}");
+    }
+    // Owned for the whole run; the window opens here once the shell exists.
+    let _runtime = Runtime::new().expect("start the tokio runtime");
+}
