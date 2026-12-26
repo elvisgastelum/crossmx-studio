@@ -6,7 +6,7 @@
 
 use crate::image::{AppImage, Chip, HEADER_LEN, IMAGE_MAGIC, SEGMENT_HEADER_LEN, Segment};
 use crate::known::KnownBoards;
-use crate::partition::{self, APP0_LEN, APP0_OFFSET, OTADATA_LEN, OTADATA_OFFSET};
+use crate::partition::{self, APP0_LEN, APP0_OFFSET, APP1_OFFSET, OTADATA_LEN, OTADATA_OFFSET};
 use md5::{Digest, Md5};
 use std::fmt;
 use std::time::{Duration, Instant};
@@ -131,10 +131,22 @@ pub fn check_security(sec: &Security) -> Result<(), Stop> {
     Ok(())
 }
 
-/// Reads the board tag of the app in app0 by walking its segment headers and
-/// scanning only the data segments. `Ok(None)` when app0 holds no valid app.
+/// Reads the board tag of the installed apps in app0 and app1. Both slots
+/// count because a reader may boot app1 after an OTA update; two different
+/// tags are an error. `Ok(None)` when neither slot holds a tagged app.
 pub fn read_reader_tag(dev: &mut dyn Device) -> Result<Option<String>, String> {
-    let header = dev.read(APP0_OFFSET, HEADER_LEN as u32)?;
+    let app0 = slot_tag(dev, APP0_OFFSET)?;
+    let app1 = slot_tag(dev, APP1_OFFSET)?;
+    match (app0, app1) {
+        (Some(a), Some(b)) if a != b => Err(format!("app0 is tagged {a} but app1 is tagged {b}")),
+        (a, b) => Ok(a.or(b)),
+    }
+}
+
+/// Walks the segment headers of the app at `slot` and scans only its data
+/// segments. `Ok(None)` when the slot holds no valid app.
+fn slot_tag(dev: &mut dyn Device, slot: u32) -> Result<Option<String>, String> {
+    let header = dev.read(slot, HEADER_LEN as u32)?;
     if header.len() != HEADER_LEN || header[0] != IMAGE_MAGIC {
         return Ok(None);
     }
@@ -145,7 +157,7 @@ pub fn read_reader_tag(dev: &mut dyn Device) -> Result<Option<String>, String> {
     let mut pos = HEADER_LEN as u32;
     let mut tag = None;
     for _ in 0..segments {
-        let seg = Segment::parse(&dev.read(APP0_OFFSET + pos, SEGMENT_HEADER_LEN as u32)?);
+        let seg = Segment::parse(&dev.read(slot + pos, SEGMENT_HEADER_LEN as u32)?);
         let data_start = pos + SEGMENT_HEADER_LEN as u32;
         let Some(end) = data_start.checked_add(seg.len) else {
             return Ok(None);
@@ -154,7 +166,7 @@ pub fn read_reader_tag(dev: &mut dyn Device) -> Result<Option<String>, String> {
             return Ok(None);
         }
         if seg.is_drom() && seg.len > 0 {
-            let data = dev.read(APP0_OFFSET + data_start, seg.len)?;
+            let data = dev.read(slot + data_start, seg.len)?;
             if let Some(found) = crate::image::find_board_tag(&data)? {
                 match &tag {
                     Some(prev) if *prev != found => {
@@ -302,7 +314,11 @@ mod tests {
         }
 
         /// Installs an app in app0 with one data segment holding `tag`.
-        fn with_app(mut self, tag: Option<&str>) -> Fake {
+        fn with_app(self, tag: Option<&str>) -> Fake {
+            self.with_app_at(APP0_OFFSET, tag)
+        }
+
+        fn with_app_at(mut self, slot: u32, tag: Option<&str>) -> Fake {
             let mut seg = vec![0u8; 16];
             if let Some(t) = tag {
                 seg.extend_from_slice(crate::image::BOARD_TAG_MAGIC);
@@ -319,7 +335,7 @@ mod tests {
             app.extend_from_slice(&0x3C00_0000u32.to_le_bytes());
             app.extend_from_slice(&(seg.len() as u32).to_le_bytes());
             app.extend_from_slice(&seg);
-            self.put(APP0_OFFSET, &app);
+            self.put(slot, &app);
             self
         }
 
@@ -457,6 +473,21 @@ mod tests {
             assert_eq!(run(&mut fake, &mut KnownBoards::default()), Err(want));
             assert!(fake.writes().is_empty(), "wrote: {:?}", fake.log);
         }
+    }
+
+    #[test]
+    fn app1_tag_counts_and_must_agree() {
+        let mut fake = Fake::new(Chip::Esp32c3).with_app_at(APP1_OFFSET, Some("x4"));
+        run(&mut fake, &mut KnownBoards::default()).unwrap();
+
+        let mut fake = Fake::new(Chip::Esp32c3)
+            .with_app(Some("x4"))
+            .with_app_at(APP1_OFFSET, Some("x4pro"));
+        assert!(matches!(
+            run(&mut fake, &mut KnownBoards::default()),
+            Err(Stop::Device(_))
+        ));
+        assert!(fake.writes().is_empty());
     }
 
     #[test]

@@ -37,7 +37,10 @@ reader prints `no`.
 - That espflash 4.7.0 connects through the reader's USB-Serial/JTAG on each
   system, and the real `UsbReset` into the bootloader.
 - Real security flags, MAC reads and partition table reads on each reader.
-- That the board tag is found in the data segments of the installed app.
+- That the board tag is found in the data segments of the installed app
+  (app0 or app1).
+- That the reader stays in the flasher stub between the app write, its MD5
+  check and the boot_app0 write, and hard-resets only at the end.
 - Screenshot reliability, picture size, orientation and bit polarity (the tool
   assumes a set bit is white).
 - Whether opening the port resets the reader.

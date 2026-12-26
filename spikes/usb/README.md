@@ -39,18 +39,19 @@ usb-spike flash --port PORT --app firmware.bin --boot-app0 boot_app0.bin \
   (landscape rows). It does not work while the reader is in USB drive mode: the
   firmware skips serial commands then.
 - `info` resets the reader into the ROM bootloader and prints the chip, MAC,
-  security flags, partition table and the board tag of the installed app. It
-  writes nothing to the reader. It records the MAC and board in
-  `known-boards.txt`.
+  security flags, partition table and the board tag of the installed apps in
+  app0 and app1. It writes nothing to the reader. It records the MAC and board
+  in `known-boards.txt`.
 - `flash` prints the USB-locked warning first. Without `--dry-run` or
   `--i-read-the-usb-warning` it stops before opening the port. It then checks,
   in this order, and stops before any write on:
   1. secure boot, flash encryption or restricted (secure) download mode;
   2. a chip other than the one the image is built for;
   3. a partition table at 0x8000 that differs from crossmx `partitions.csv`;
-  4. a board tag (`CROSSPOINT-BOARD-V1:<name>;`) on the reader that differs
-     from the image, or no tag on the reader, unless `known-boards.txt` already
-     records that chip MAC with the image's board.
+  4. a board tag (`CROSSPOINT-BOARD-V1:<name>;`) on the reader (app0 or app1;
+     two different tags also stop) that differs from the image, or no tag on
+     the reader, unless `known-boards.txt` already records that chip MAC with
+     the image's board.
 
   It then writes the app at 0x10000, checks its MD5 on the reader, and only
   then writes boot_app0 at 0xe000, last. `--dry-run` runs every check and

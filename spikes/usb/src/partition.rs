@@ -13,6 +13,7 @@ pub const OTADATA_OFFSET: u32 = 0xE000;
 pub const OTADATA_LEN: usize = 0x2000;
 pub const APP0_OFFSET: u32 = 0x10000;
 pub const APP0_LEN: usize = 0x64_0000;
+pub const APP1_OFFSET: u32 = 0x65_0000;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
@@ -57,7 +58,7 @@ pub const CROSSMX_TABLE: [Expected; 6] = [
     entry(0x01, 0x02, 0x9000, 0x5000, "nvs"),
     entry(0x01, 0x00, OTADATA_OFFSET, OTADATA_LEN as u32, "otadata"),
     entry(0x00, 0x10, APP0_OFFSET, APP0_LEN as u32, "app0"),
-    entry(0x00, 0x11, 0x65_0000, 0x64_0000, "app1"),
+    entry(0x00, 0x11, APP1_OFFSET, APP0_LEN as u32, "app1"),
     entry(0x01, 0x82, 0xC9_0000, 0x36_0000, "spiffs"),
     entry(0x01, 0x03, 0xFF_0000, 0x1_0000, "coredump"),
 ];

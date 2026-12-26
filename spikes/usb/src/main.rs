@@ -248,31 +248,25 @@ fn watch_for_boot<P: std::io::Read>(port: &mut BufReader<P>, window: Duration) -
     let mut seen = false;
     let mut line = Vec::new();
     while Instant::now() < deadline {
-        line.clear();
+        // A read timeout keeps the partial line, so split lines still match.
         match port.read_until(b'\n', &mut line) {
             Ok(0) => break,
-            Ok(_) => {
+            Ok(_) if line.ends_with(b"\n") => {
                 let text = String::from_utf8_lossy(&line);
                 print!("  boot? {text}");
-                if text.contains("ESP-ROM") || text.contains("rst:") {
-                    seen = true;
-                }
+                seen |= text.contains("ESP-ROM") || text.contains("rst:");
+                line.clear();
             }
-            Err(_) => {}
+            _ => {}
         }
     }
-    seen
+    let rest = String::from_utf8_lossy(&line);
+    seen | (rest.contains("ESP-ROM") || rest.contains("rst:"))
 }
 
 fn info(o: &Opts) -> Result<(), Failure> {
     let mut dev = real::connect(o.port()?, o.baud.unwrap_or(460_800))?;
-    let di = dev.device_info()?;
-    println!(
-        "chip {}  revision {:?}  flash {:?}",
-        di.chip, di.revision, di.flash_size
-    );
-    println!("features {}", di.features.join(", "));
-    println!("MAC {}", di.mac_address.as_deref().unwrap_or("unknown"));
+    println!("chip {}", dev.chip());
     let sec = dev.security()?;
     println!(
         "security flags {:#x}  flash_crypt_cnt {:#x}\n  secure boot {}  flash encryption {}  restricted download {}",
@@ -287,6 +281,11 @@ fn info(o: &Opts) -> Result<(), Failure> {
         dev.reset()?;
         return Ok(());
     }
+    // After the security check: reading efuses fails in secure download mode.
+    let di = dev.device_info()?;
+    println!("revision {:?}  flash {:?}", di.revision, di.flash_size);
+    println!("features {}", di.features.join(", "));
+    println!("MAC {}", di.mac_address.as_deref().unwrap_or("unknown"));
     let table = dev.read(partition::TABLE_OFFSET, partition::TABLE_LEN)?;
     match partition::parse(&table) {
         Ok(entries) => {
@@ -409,6 +408,32 @@ mod tests {
         assert!(Opts::parse(&args("--dry-run --i-read-the-usb-warning")).is_err());
         assert!(Opts::parse(&args("--yes")).is_err());
         assert!(Opts::parse(&args("--count x")).is_err());
+    }
+
+    /// Yields its chunks one per read, with a timeout between them.
+    struct Chunks(Vec<&'static [u8]>, bool);
+
+    impl std::io::Read for Chunks {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            self.1 = !self.1;
+            if self.1 {
+                return Err(std::io::ErrorKind::TimedOut.into());
+            }
+            if self.0.is_empty() {
+                return Ok(0);
+            }
+            let c = self.0.remove(0);
+            buf[..c.len()].copy_from_slice(c);
+            Ok(c.len())
+        }
+    }
+
+    #[test]
+    fn boot_marker_split_by_a_timeout_is_seen() {
+        let mut port = BufReader::new(Chunks(vec![b"ESP-R", b"OM:esp32c3\n"], false));
+        assert!(watch_for_boot(&mut port, Duration::from_secs(1)));
+        let mut port = BufReader::new(Chunks(vec![b"[INF] app\n"], false));
+        assert!(!watch_for_boot(&mut port, Duration::from_secs(1)));
     }
 
     #[test]

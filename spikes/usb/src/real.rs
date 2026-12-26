@@ -91,15 +91,10 @@ impl EspDevice {
         self.flasher.device_info().map_err(|e| e.to_string())
     }
 
-    /// Leaves the bootloader so the reader boots its app.
+    /// Hard-resets the reader so it boots its app.
     pub fn reset(mut self) -> Result<(), String> {
         let _ = fs::remove_file(&self.scratch);
-        let is_stub = !self.flasher.secure_download_mode();
-        let chip = self.flasher.chip();
-        self.flasher
-            .connection()
-            .reset_after(is_stub, chip)
-            .map_err(|e| e.to_string())
+        self.flasher.connection().reset().map_err(|e| e.to_string())
     }
 }
 
