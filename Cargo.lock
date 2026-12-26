@@ -7059,6 +7059,10 @@ dependencies = [
 name = "studio-fake-reader"
 version = "0.0.0"
 dependencies = [
+ "mdns-sd",
+ "serde_json",
+ "sha2",
+ "tempfile",
  "tokio",
 ]
 
@@ -7075,7 +7079,9 @@ dependencies = [
 name = "studio-store"
 version = "0.0.0"
 dependencies = [
+ "dirs 6.0.0",
  "rusqlite",
+ "tempfile",
 ]
 
 [[package]]

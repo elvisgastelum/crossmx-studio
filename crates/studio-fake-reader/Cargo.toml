@@ -12,3 +12,7 @@ workspace = true
 
 [dependencies]
 tokio.workspace = true
+mdns-sd.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
