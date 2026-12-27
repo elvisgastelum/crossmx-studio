@@ -1,0 +1,23 @@
+{
+  "common": {
+    "cancel": "Cancel",
+    "states": {
+      "empty": {
+        "message": "Nothing here yet.",
+        "next_step": "Connect a reader"
+      },
+      "loading": {
+        "message": "Loading…",
+        "next_step": "Cancel"
+      },
+      "error": {
+        "message": "Something went wrong.",
+        "next_step": "Try again"
+      },
+      "offline": {
+        "message": "No reader is connected.",
+        "next_step": "Connect a reader"
+      }
+    }
+  }
+}

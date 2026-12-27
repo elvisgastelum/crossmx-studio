@@ -1,0 +1,12 @@
+{
+  "shell": {
+    "app_name": "CrossMX Studio",
+    "sidebar": "Pantallas",
+    "states": {
+      "empty": {
+        "message": "Ninguna pantalla está lista en esta versión.",
+        "next_step": "Salir"
+      }
+    }
+  }
+}

@@ -4,8 +4,10 @@ name: UI tests
 # Ubuntu with Mesa lavapipe (software Vulkan) and compares the light and dark
 # images with crates/studio-design/tests/reference/. It also runs the
 # accessibility checks (roles, names, targets, focus ring, reduced motion).
-# The images are kept as an artifact; to accept a change, commit them to that
-# folder.
+# Then it renders the app window in light and dark, English and Spanish, and
+# compares it with crates/studio-app/tests/reference/.
+# The images are kept as an artifact; to accept a change, commit them to the
+# matching reference folder.
 
 on:
   push:
@@ -13,6 +15,8 @@ on:
   pull_request:
     paths:
       - "crates/studio-design/**"
+      - "crates/studio-app/**"
+      - "locales/**"
       - "assets/fonts/**"
       - "Cargo.lock"
       - ".github/workflows/ui-tests.yml"
@@ -50,6 +54,12 @@ jobs:
           STUDIO_DESIGN_IMAGE_TEST: "1"
           STUDIO_DESIGN_IMAGE_OUT: ${{ runner.temp }}/ui-images
         run: cargo test -p studio-design --locked --test token_sample --test gallery --test controls
+      - name: Window images
+        if: success() || failure()
+        env:
+          STUDIO_APP_IMAGE_TEST: "1"
+          STUDIO_APP_IMAGE_OUT: ${{ runner.temp }}/ui-images
+        run: cargo test -p studio-app --locked --test window_images
       - name: Keep the images
         if: always()
         uses: actions/upload-artifact@v4

@@ -32,9 +32,12 @@ impl Runtime {
     }
 }
 
-/// A cheap, cloneable way to start work on the runtime.
+/// A cheap, cloneable way to start work on the runtime. The app sets it as a
+/// global at start: screens read it with `cx.global::<Handle>()`.
 #[derive(Clone)]
 pub struct Handle(tokio::runtime::Handle);
+
+impl gpui::Global for Handle {}
 
 impl Handle {
     /// Runs `future` on the runtime until it ends or the returned handle drops.

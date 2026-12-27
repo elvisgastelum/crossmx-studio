@@ -27,6 +27,15 @@ keepawake.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+gpui-kit = { workspace = true, features = ["test-support"] }
+image.workspace = true
+serde_json.workspace = true
+
+# Renders the window offscreen in light, dark, English and Spanish (see the test header).
+[[test]]
+name = "window_images"
+path = "tests/window_images.rs"
+harness = false
 
 [features]
 # Compile Metal shaders at run time, for macOS hosts without full Xcode.
