@@ -3,11 +3,14 @@
 //!
 //! - The window opens as the app does; no pointer input and no programmatic
 //!   navigation follow. Tab walks from the launch focus to the Manage button
-//!   of the reader card, and Enter connects.
+//!   of the reader card, and Enter connects. Then Tab walks the rest of the
+//!   screen back to the Manage button.
 //! - At every step exactly one control holds focus, it has a name, and its
 //!   focus ring shows: just outside each side of the control the pixels are
-//!   the ring colour at half strength over what was there before focus, with
+//!   the ring colour at half strength over the same frame without focus, with
 //!   3:1 contrast against it (WCAG 1.4.11).
+//! - The window has the smallest supported size, so the screen scrolls to
+//!   keep the focused control in view.
 //! - Linux needs Mesa Vulkan drivers, so it runs only with
 //!   `STUDIO_APP_IMAGE_TEST=1` (set in `.github/workflows/ui-tests.yml`).
 //! - `STUDIO_APP_IMAGE_OUT=<dir>` keeps the image of the last step (the CI
@@ -41,16 +44,16 @@ mod walk {
     use studio_app::i18n::{self, Language};
     use studio_app::runtime::Runtime;
     use studio_app::services::connection;
-    use studio_app::shell::{self, Shell, ShellOptions};
+    use studio_app::shell::{self, Shell, ShellOptions, window_size};
     use studio_design::{Appearance, Rgb, color::contrast_ratio, fonts};
     use studio_fake_reader::{FakeReader, Profile};
     use studio_protocol::client::ClientOptions;
     use studio_protocol::discovery::{self, Probe};
     use studio_store::{AppSettings, Theme};
 
-    /// Tall enough that nothing on the path has to scroll into view.
-    const WIDTH: f32 = 1100.0;
-    const HEIGHT: f32 = 1600.0;
+    /// The smallest window, `window_size::MIN`.
+    const WIDTH: f32 = 760.0;
+    const HEIGHT: f32 = 520.0;
     const MANAGE: &str = "connect-reader-0-manage";
     /// Most Tab presses to reach the Manage button.
     const MAX_TABS: usize = 60;
@@ -123,6 +126,25 @@ mod walk {
             .expect("image buffer")
     }
 
+    /// The window as it is, without the focus: the pixels the ring covers.
+    fn unfocused(cx: &mut HeadlessAppContext, handle: AnyWindowHandle) -> image::RgbaImage {
+        let focus = cx
+            .update_window(handle, |_, window, cx| {
+                let focus = window.focused(cx);
+                window.blur(cx);
+                focus
+            })
+            .unwrap();
+        render(cx, handle);
+        let shot = capture(cx, handle);
+        if let Some(focus) = focus {
+            cx.update_window(handle, |_, window, cx| window.focus(&focus, cx))
+                .unwrap();
+        }
+        render(cx, handle);
+        shot
+    }
+
     fn press(cx: &mut HeadlessAppContext, handle: AnyWindowHandle, key: &str) {
         cx.update_window(handle, |_, window, cx| window.press(key, cx))
             .unwrap();
@@ -179,7 +201,9 @@ mod walk {
 
     /// Checks the ring band 1.5 px outside the middle of each side of
     /// `bounds`: in `img` it must be the ring colour at half strength over the
-    /// same pixel in `before`, with 3:1 contrast against it.
+    /// same pixel in `before`, with 3:1 contrast against it. The control must
+    /// be on screen. A control scrolled to the window edge loses the ring band
+    /// on that side only (gpui-kit reveals the control, not its ring).
     fn check_ring(
         what: &str,
         ring: Rgb,
@@ -202,10 +226,13 @@ mod walk {
             ("top", mx, y0 - band),
             ("bottom", mx, y1 + band),
         ];
+        if x0 < 0.0 || y0 < 0.0 || x1 > WIDTH || y1 > HEIGHT {
+            return Err(format!("{what}: the control is off screen at {bounds:?}"));
+        }
         for (side, x, y) in sides {
             let (px, py) = ((x * scale) as u32, (y * scale) as u32);
-            if px >= img.width() || py >= img.height() {
-                return Err(format!("{what}: the {side} side of the ring is off screen"));
+            if x < 0.0 || y < 0.0 || px >= img.width() || py >= img.height() {
+                continue;
             }
             let (p, under) = (img.get_pixel(px, py), before.get_pixel(px, py));
             let want = |ring: u8, bg: u8| ((u16::from(ring) + u16::from(bg)) / 2) as u8;
@@ -301,7 +328,6 @@ mod walk {
         wait(&mut cx, handle, "the reader card", |window| {
             window.try_find(MANAGE).is_some()
         });
-        let before = capture(&mut cx, handle);
         let ring = appearance.palette().focus_ring;
         let mut failures = Vec::new();
         let mut visited = Vec::new();
@@ -310,6 +336,7 @@ mod walk {
         for _ in 0..MAX_TABS {
             press(&mut cx, handle, "tab");
             let shot = capture(&mut cx, handle);
+            let before = unfocused(&mut cx, handle);
             match focused(&mut cx, handle).as_slice() {
                 [(label, bounds)] => {
                     let what = format!("{name}: keyboard focus on {label}");
@@ -355,6 +382,7 @@ mod walk {
         });
         // Focus stays on the Manage button and still shows.
         let shot = capture(&mut cx, handle);
+        let before = unfocused(&mut cx, handle);
         let on_manage = cx
             .update_window(handle, |_, window, _| {
                 window.find(MANAGE).try_focused() == Ok(Some(true))
@@ -375,6 +403,27 @@ mod walk {
                 other.len()
             )),
         }
+        // The rest of the screen scrolls into view, ring included.
+        for _ in 0..MAX_TABS {
+            press(&mut cx, handle, "tab");
+            let on_manage = cx
+                .update_window(handle, |_, window, _| {
+                    window.find(MANAGE).try_focused() == Ok(Some(true))
+                })
+                .unwrap();
+            if on_manage {
+                break;
+            }
+            let shot = capture(&mut cx, handle);
+            let before = unfocused(&mut cx, handle);
+            if let [(label, bounds)] = focused(&mut cx, handle).as_slice() {
+                let what = format!("{name}: keyboard focus on {label}");
+                if let Err(e) = check_ring(&what, ring, &before, &shot, *bounds) {
+                    failures.push(e);
+                }
+                visited.push(label.clone());
+            }
+        }
         if let Some(dir) = out_dir() {
             shot.save(dir.join(format!("keyboard-connect-{name}.png")))
                 .expect("save the image");
@@ -390,6 +439,7 @@ mod walk {
     }
 
     pub fn run() {
+        assert_eq!(size(px(WIDTH), px(HEIGHT)), window_size::MIN);
         Language::English.apply();
         let mut failures = Vec::new();
         for (theme, appearance, name) in [

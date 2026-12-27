@@ -8,7 +8,8 @@
 //! - manage: connected, then stopped answering after the reader closes;
 //! - a reader that answers too slowly: busy;
 //! - a transfer on the gate shows without any status request;
-//! - add by address: not a reader, and not an address;
+//! - add by address: not a reader, and not an address; a name such as
+//!   localhost adds the reader;
 //! - a reader in hotspot mode. The fake reader always reports STA, so this
 //!   reader is read once and fed to the screen with `show_found`;
 //! - polling: a reader that goes away shows it, and connects again when back;
@@ -669,6 +670,25 @@ fn a_busy_reader_without_a_card_holds_search_and_add(cx: &mut TestAppContext) {
             "connect.problems.invalid_address.message",
         ),
     );
+}
+
+#[gpui_kit::test]
+fn a_reader_name_adds_the_reader(cx: &mut TestAppContext) {
+    let net = Net::new(cx);
+    let fake = net.fake(1, Profile::x4());
+    use_fakes(cx, &[], false);
+    let (handle, _) = open(cx);
+    wait(cx, handle, |window| {
+        window.try_find("connect-add").is_some()
+    });
+    let name = format!("localhost:{}", fake.http_addr().port());
+    click(cx, handle, "connect-address");
+    frame(cx, handle, |window, cx| window.input(&name, cx));
+    click(cx, handle, "connect-add");
+    wait(cx, handle, found);
+    frame(cx, handle, |window, _| {
+        assert!(window.try_find("connect-add-problem").is_none());
+    });
 }
 
 #[gpui_kit::test]

@@ -9,13 +9,16 @@
 use std::path::PathBuf;
 
 use gpui::{
-    AnyElement, App, AppContext as _, ClipboardItem, Context, Entity, Global,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, Role, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Task, Window, div, px,
+    AnyElement, App, AppContext as _, ClipboardItem, Context, Entity, FocusHandle, Global,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, Role, ScrollHandle,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Task, Window, div, point, px,
 };
 use gpui_kit::{
     TestSupportExt as _,
-    component::{ActiveTheme as _, live_region::LiveRegion, v_flex},
+    base::A11yDisabledExt as _,
+    component::{
+        ActiveTheme as _, live_region::LiveRegion, scroll::ScrollableElement as _, v_flex,
+    },
 };
 use studio_design::{
     UiFont,
@@ -101,17 +104,22 @@ pub struct AppSettingsScreen {
     checking: Option<Work>,
     /// The index in [`licences`] whose text is shown.
     open_licence: Option<usize>,
+    /// Focus and scroll position of the shown licence text.
+    licence_focus: FocusHandle,
+    licence_scroll: ScrollHandle,
 }
 
 pub fn new(_window: &mut Window, cx: &mut App) -> Entity<AppSettingsScreen> {
     let sources = cx.try_global::<Sources>().cloned().unwrap_or_default();
-    cx.new(|_| AppSettingsScreen {
+    cx.new(|cx| AppSettingsScreen {
         sources,
         log: None,
         copying: None,
         update: UpdateCheck::Idle,
         checking: None,
         open_licence: None,
+        licence_focus: cx.focus_handle().tab_stop(true),
+        licence_scroll: ScrollHandle::new(),
     })
 }
 
@@ -364,9 +372,8 @@ impl AppSettingsScreen {
         )
     }
 
-    fn about(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn about(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let caption = typography::BODY_MEDIUM;
-        let p = controls::palette(cx);
         let version = rust_i18n::t!(
             "app_settings.about.version",
             version = updates::current_version().to_string()
@@ -407,30 +414,14 @@ impl AppSettingsScreen {
                     move |_, _, cx| {
                         let _ = this.update(cx, |screen, cx| {
                             screen.open_licence = if open { None } else { Some(index) };
+                            screen.licence_scroll.set_offset(point(px(0.0), px(0.0)));
                             cx.notify();
                         });
                     },
                     cx,
                 ));
             if open {
-                let small = typography::CAPTION;
-                body = body.child(
-                    div()
-                        .id(format!("app-settings-licence-{index}-text"))
-                        .role(Role::Document)
-                        .test_support()
-                        .aria_label(SharedString::from(licence.name))
-                        .max_h(px(240.0))
-                        .overflow_y_scroll()
-                        .p(px(spacing::SM))
-                        .bg(p.background.hsla())
-                        .text_size(px(small.size))
-                        .line_height(px(small.line_height))
-                        .child(gpui::Text::new(
-                            format!("app-settings-licence-{index}-body").into(),
-                            licence.text.into(),
-                        )),
-                );
+                body = body.child(self.licence_text(index, &licence, window, cx));
             }
         }
         controls::card(
@@ -444,6 +435,79 @@ impl AppSettingsScreen {
     }
 }
 
+impl AppSettingsScreen {
+    /// The text of the open licence. It is a Tab stop, so keyboard users can
+    /// scroll it with the arrows, Page Up, Page Down, Home and End.
+    fn licence_text(
+        &self,
+        index: usize,
+        licence: &Licence,
+        window: &Window,
+        cx: &App,
+    ) -> AnyElement {
+        let small = typography::CAPTION;
+        let p = controls::palette(cx);
+        let scroll = self.licence_scroll.clone();
+        let text = div()
+            .id(format!("app-settings-licence-{index}-text"))
+            .role(Role::Document)
+            .test_support()
+            .track_focus(&self.licence_focus)
+            .aria_label(SharedString::from(licence.name))
+            .on_key_down(move |event, window, cx| {
+                if scroll_by_key(&scroll, &event.keystroke.key, small.line_height) {
+                    window.refresh();
+                    cx.stop_propagation();
+                }
+            })
+            .max_h(px(LICENCE_HEIGHT))
+            .overflow_y_scroll()
+            .track_scroll(&self.licence_scroll)
+            .p(px(spacing::SM))
+            .bg(p.background.hsla())
+            .text_size(px(small.size))
+            .line_height(px(small.line_height))
+            .child(
+                div()
+                    .id(format!("app-settings-licence-{index}-body"))
+                    .test_support()
+                    .child(gpui::Text::new(
+                        format!("app-settings-licence-{index}-body-text").into(),
+                        licence.text.into(),
+                    )),
+            )
+            // Registers the box as a control, so the page reveals it on focus.
+            .a11y_disabled(false);
+        if self.licence_focus.is_focused(window) && window.last_input_was_keyboard() {
+            controls::focus_ring(text, px(0.0), cx).into_any_element()
+        } else {
+            text.into_any_element()
+        }
+    }
+}
+
+/// Most height of the licence text box.
+const LICENCE_HEIGHT: f32 = 240.0;
+
+/// Scrolls `scroll` for a navigation key: a line for the arrows, a box for
+/// the page keys, the ends for Home and End. Returns whether `key` scrolled.
+fn scroll_by_key(scroll: &ScrollHandle, key: &str, line: f32) -> bool {
+    let offset = scroll.offset();
+    let max = scroll.max_offset().y;
+    let page = (scroll.bounds().size.height - px(line)).max(px(line));
+    let y = match key {
+        "up" => offset.y + px(line),
+        "down" => offset.y - px(line),
+        "pageup" => offset.y + page,
+        "pagedown" => offset.y - page,
+        "home" => px(0.0),
+        "end" => -max,
+        _ => return false,
+    };
+    scroll.set_offset(point(offset.x, y.clamp(-max, px(0.0))));
+    true
+}
+
 /// One choice row; picking it changes the settings through the shell.
 fn option(
     id: impl Into<SharedString>,
@@ -454,8 +518,8 @@ fn option(
     cx: &mut App,
 ) -> AnyElement {
     let id: SharedString = id.into();
-    controls::list_row(
-        id,
+    let row = controls::list_row(
+        id.clone(),
         label,
         selected,
         State::Default,
@@ -463,7 +527,14 @@ fn option(
         move |_, window, cx| shell::update_settings(window, cx, change.clone()),
         window,
         cx,
-    )
+    );
+    // Registers the row as a control, so the page reveals it on focus.
+    div()
+        .id(SharedString::from(format!("{id}-control")))
+        .w_full()
+        .child(row)
+        .a11y_disabled(false)
+        .into_any_element()
 }
 
 /// A labelled list of choice rows; the selected row carries a check mark.
@@ -534,17 +605,22 @@ fn result(id: &'static str, message: SharedString, failed: bool, cx: &App) -> An
 
 impl Render for AppSettingsScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        v_flex()
+        // The scrollbar container scrolls the focused control into view.
+        div()
             .id("app-settings")
             .test_support()
             .aria_label(i18n::text("app_settings.title"))
             .size_full()
-            .overflow_y_scroll()
-            .p(px(spacing::XL))
-            .gap(px(spacing::LG))
-            .child(self.look(window, cx))
-            .child(self.privacy(cx))
-            .child(self.updates(cx))
-            .child(self.about(cx))
+            .child(
+                div().size_full().overflow_y_scrollbar().child(
+                    v_flex()
+                        .p(px(spacing::XL))
+                        .gap(px(spacing::LG))
+                        .child(self.look(window, cx))
+                        .child(self.privacy(cx))
+                        .child(self.updates(cx))
+                        .child(self.about(window, cx)),
+                ),
+            )
     }
 }
