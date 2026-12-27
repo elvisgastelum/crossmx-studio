@@ -479,6 +479,37 @@ fn a_busy_reader_without_a_card_holds_search_and_add(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn another_reader_at_the_address_replaces_the_card(cx: &mut TestAppContext) {
+    let net = Net::new(cx);
+    let first = net.fake(1, Profile::x4());
+    let other = net.fake(2, Profile::x3());
+    use_fakes(cx, &[], false);
+    let (handle, screen) = open(cx);
+    // The first reader as discovery saw it, now answered by the other one.
+    let mut seen = net
+        .fakes
+        .block_on(identify_address(&first.http_addr().to_string(), &client()))
+        .expect("the first fake answers");
+    seen.hostname = Some("CrossPoint-Reader-AABBCCDDEEFF".into());
+    seen.http = other.http_addr();
+    screen.update(cx, |screen, cx| screen.show_found(vec![seen], cx));
+    click(cx, handle, "connect-reader-0-manage");
+    let address = other.http_addr().ip().to_string();
+    wait(cx, handle, |window| {
+        label(window, "connect-reader-0-model")
+            == Some(value_row(
+                "connect.card.model",
+                &i18n::text("connect.board.x3"),
+            ))
+    });
+    frame(cx, handle, |window, _| {
+        assert_eq!(label(window, "connect-reader-0"), Some(address.clone()));
+        assert!(window.try_find("connect-reader-1").is_none());
+    });
+    assert!(cx.read(connection::selected).is_none());
+}
+
+#[gpui_kit::test]
 fn a_transfer_is_the_live_signal(cx: &mut TestAppContext) {
     let net = Net::new(cx);
     let fake = net.fake(1, Profile::x4());

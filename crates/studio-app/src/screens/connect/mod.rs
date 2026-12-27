@@ -322,8 +322,15 @@ impl ConnectScreen {
         match result {
             // Another reader took this address: its card replaces this one.
             Check::Answered(now) if connection::reader_id(&now) != *id => {
+                // Only the address and status belong to the new reader.
+                let now = Reader {
+                    hostname: None,
+                    ws_port: None,
+                    sources: Vec::new(),
+                    ..*now
+                };
                 connection::forget_selected(id, cx);
-                self.upsert(*now, cx);
+                self.upsert(now, cx);
             }
             Check::Answered(now) => {
                 card.reader = *now;
