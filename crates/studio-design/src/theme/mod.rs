@@ -46,6 +46,8 @@ pub struct Palette {
     pub button_hover: Rgb,
     /// Text on `button` and `button_hover`.
     pub button_text: Rgb,
+    /// The kit draws the ring at 50 % alpha, so the base is the text colour to
+    /// keep 3:1 (WCAG 1.4.11) after the blend.
     pub focus_ring: Rgb,
     pub danger: Rgb,
     pub danger_hover: Rgb,
@@ -97,7 +99,7 @@ pub const LIGHT: Palette = Palette {
     button: Rgb(0x4a7a62),
     button_hover: Rgb(0x3d6652),
     button_text: Rgb(0xffffff),
-    focus_ring: Rgb(0x3d6652),
+    focus_ring: Rgb(0x1c1917),
     danger: Rgb(0xb42318),
     danger_hover: Rgb(0x912018),
     danger_subtle: Rgb(0xfef2f2),
@@ -120,7 +122,7 @@ pub const DARK: Palette = Palette {
     button: Rgb(0x8fb9a6),
     button_hover: Rgb(0xb3cfc2),
     button_text: Rgb(0x1c1917),
-    focus_ring: Rgb(0x8fb9a6),
+    focus_ring: Rgb(0xfafaf9),
     danger: Rgb(0xfca5a5),
     danger_hover: Rgb(0xfecaca),
     danger_subtle: Rgb(0x492d2b),

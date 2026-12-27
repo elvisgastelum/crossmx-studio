@@ -1,9 +1,11 @@
 name: UI tests
 
-# Renders the studio-design token sample offscreen on Ubuntu with Mesa
-# lavapipe (software Vulkan) and compares the light and dark images with
-# crates/studio-design/tests/reference/. The images are kept as an artifact;
-# to accept a change, commit them to that folder.
+# Renders the studio-design token sample and the control gallery offscreen on
+# Ubuntu with Mesa lavapipe (software Vulkan) and compares the light and dark
+# images with crates/studio-design/tests/reference/. It also runs the
+# accessibility checks (roles, names, targets, focus ring, reduced motion).
+# The images are kept as an artifact; to accept a change, commit them to that
+# folder.
 
 on:
   push:
@@ -28,8 +30,8 @@ env:
   RUSTFLAGS: -D warnings
 
 jobs:
-  token-sample:
-    name: token sample image (ubuntu-24.04, Mesa)
+  ui-tests:
+    name: images and accessibility (ubuntu-24.04, Mesa)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -43,15 +45,15 @@ jobs:
             libxcb1-dev libx11-xcb-dev libvulkan1 libudev-dev libzstd-dev \
             mesa-vulkan-drivers
       - uses: Swatinem/rust-cache@v2
-      - name: Token sample image
+      - name: Images and accessibility checks
         env:
           STUDIO_DESIGN_IMAGE_TEST: "1"
-          STUDIO_DESIGN_IMAGE_OUT: ${{ runner.temp }}/token-sample
-        run: cargo test -p studio-design --locked --test token_sample
+          STUDIO_DESIGN_IMAGE_OUT: ${{ runner.temp }}/ui-images
+        run: cargo test -p studio-design --locked --test token_sample --test gallery --test controls
       - name: Keep the images
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: token-sample
-          path: ${{ runner.temp }}/token-sample
+          name: ui-images
+          path: ${{ runner.temp }}/ui-images
           if-no-files-found: warn

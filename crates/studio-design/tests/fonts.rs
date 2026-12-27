@@ -74,7 +74,8 @@ fn kit_theme_takes_the_tokens() {
     });
 }
 
-/// Every fill and foreground pair the crate sets reaches 4.5:1 in both modes.
+/// Every fill and foreground pair the crate sets reaches 4.5:1 (3:1 for
+/// graphics) in both modes.
 fn kit_pairs_have_contrast() {
     let mut cx = context();
     let mut failures = Vec::new();
@@ -120,16 +121,51 @@ fn kit_pairs_have_contrast() {
                 ("background", c.background, c.foreground),
                 ("popover", c.popover, c.popover_foreground),
                 ("accent", c.accent, c.accent_foreground),
+                ("button", c.button, c.button_foreground),
+                ("button_hover", c.button_hover, c.button_foreground),
+                ("button_active", c.button_active, c.button_foreground),
+                ("secondary", c.secondary, c.secondary_foreground),
+                ("secondary_hover", c.secondary_hover, c.secondary_foreground),
+                (
+                    "secondary_active",
+                    c.secondary_active,
+                    c.secondary_foreground,
+                ),
+                ("list", c.list, c.foreground),
+                ("list_hover", c.list_hover, c.foreground),
+                ("list_active", c.list_active, c.foreground),
+                ("table", c.table, c.foreground),
+                ("table_head", c.table_head, c.table_head_foreground),
+                ("table_foot", c.table_foot, c.table_foot_foreground),
+                ("table_hover", c.table_hover, c.foreground),
+                ("table_active", c.table_active, c.foreground),
+                ("tab", c.tab, c.tab_foreground),
+                ("tab_bar", c.tab_bar, c.tab_foreground),
+                ("tab_active", c.tab_active, c.tab_active_foreground),
+                ("tab_bar_segmented", c.tab_bar_segmented, c.tab_foreground),
+                ("muted", c.muted, c.foreground),
+                ("selection", c.selection, c.foreground),
             ];
-            for (name, fill, text) in pairs {
+            // The check mark of a selected row is a graphic: 3:1 (WCAG 1.4.11).
+            let graphics = [("list_active check", c.list_active, c.muted_foreground)];
+            let checks = pairs
+                .into_iter()
+                .map(|(n, f, t)| (n, f, t, 4.5))
+                .chain(graphics.into_iter().map(|(n, f, t)| (n, f, t, 3.0)));
+            for (name, fill, text, min) in checks {
                 let ratio = contrast_ratio(Rgb::from_hsla(fill), Rgb::from_hsla(text));
-                if ratio < 4.5 {
-                    failures.push(format!("{appearance:?} {name}: {ratio:.2}:1"));
+                if ratio < min {
+                    failures.push(format!(
+                        "{appearance:?} {name}: {ratio:.2}:1, needs {min}:1"
+                    ));
                 }
             }
         }
     });
-    assert!(failures.is_empty(), "pairs below 4.5:1: {failures:?}");
+    assert!(
+        failures.is_empty(),
+        "pairs below their minimum: {failures:?}"
+    );
 }
 
 fn main() {
