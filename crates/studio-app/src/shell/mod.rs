@@ -65,36 +65,50 @@ struct ShellHandle(WeakEntity<Shell>);
 
 impl Global for ShellHandle {}
 
+/// The current settings, readable while the shell itself is being updated,
+/// such as from a screen's `new`.
+struct CurrentSettings(AppSettings);
+
+impl Global for CurrentSettings {}
+
 fn current(cx: &App) -> Option<Entity<Shell>> {
     cx.try_global::<ShellHandle>()
         .and_then(|handle| handle.0.upgrade())
 }
 
-/// Shows `route` and moves focus to its title. Works from any screen and
-/// from a dialog action.
+/// Shows `route` and moves focus to its title, once the current update ends.
+/// Works from any screen, its `new` and a dialog action.
 pub fn navigate(route: Route, window: &mut Window, cx: &mut App) {
-    if let Some(shell) = current(cx) {
-        shell.update(cx, |shell, cx| shell.navigate(route, window, cx));
-    }
+    window.defer(cx, move |window, cx| {
+        if let Some(shell) = current(cx) {
+            shell.update(cx, |shell, cx| shell.navigate(route, window, cx));
+        }
+    });
 }
 
 /// The current app settings.
 pub fn settings(cx: &App) -> AppSettings {
-    current(cx)
-        .map(|shell| shell.read(cx).settings.clone())
+    cx.try_global::<CurrentSettings>()
+        .map(|current| current.0.clone())
         .unwrap_or_default()
 }
 
-/// Changes the app settings: saves them and applies theme, font and language
-/// at once.
-pub fn update_settings(window: &mut Window, cx: &mut App, change: impl FnOnce(&mut AppSettings)) {
-    if let Some(shell) = current(cx) {
-        shell.update(cx, |shell, cx| {
-            let mut settings = shell.settings.clone();
-            change(&mut settings);
-            shell.set_settings(settings, window, cx);
-        });
-    }
+/// Changes the app settings once the current update ends: saves them and
+/// applies theme, font and language at once.
+pub fn update_settings(
+    window: &mut Window,
+    cx: &mut App,
+    change: impl FnOnce(&mut AppSettings) + 'static,
+) {
+    window.defer(cx, move |window, cx| {
+        if let Some(shell) = current(cx) {
+            shell.update(cx, |shell, cx| {
+                let mut settings = shell.settings.clone();
+                change(&mut settings);
+                shell.set_settings(settings, window, cx);
+            });
+        }
+    });
 }
 
 pub struct Shell {
@@ -118,7 +132,10 @@ impl Shell {
                 }
             }),
             cx.observe_window_bounds(window, |this, window, _| {
-                this.window_size = window_size::restore_size(window.window_bounds());
+                // Maximized and full-screen bounds are not the size to reopen with.
+                if let Some(size) = window_size::windowed_size(window.window_bounds()) {
+                    this.window_size = size;
+                }
             }),
             // Also covers Quit, which closes the window without asking it.
             cx.on_app_quit(|this, _| {
@@ -133,6 +150,8 @@ impl Shell {
                 }
             }),
         ];
+        let window_size = window_size::windowed_size(window.window_bounds())
+            .unwrap_or_else(|| window_size::initial_size(options.settings.window_size));
         let mut shell = Self {
             settings: options.settings,
             show_unfinished: options.show_unfinished,
@@ -140,12 +159,13 @@ impl Shell {
             route: None,
             screen: None,
             title_focus: cx.focus_handle(),
-            window_size: window_size::restore_size(window.window_bounds()),
+            window_size,
             renders: 0,
             _subscriptions: subscriptions,
         };
         let this = cx.weak_entity();
         cx.set_global(ShellHandle(this));
+        cx.set_global(CurrentSettings(shell.settings.clone()));
         shell.apply(window, cx);
         let this = cx.weak_entity();
         window.on_window_should_close(cx, move |_, cx| {
@@ -212,6 +232,7 @@ impl Shell {
 
     fn set_settings(&mut self, settings: AppSettings, window: &mut Window, cx: &mut Context<Self>) {
         self.settings = settings;
+        cx.set_global(CurrentSettings(self.settings.clone()));
         if let Some(store) = self.store.as_mut() {
             let mut saved = self.settings.clone();
             saved.window_size = Some(self.window_size);

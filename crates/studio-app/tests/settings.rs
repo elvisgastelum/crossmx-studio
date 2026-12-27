@@ -54,6 +54,10 @@ fn theme_font_and_language_change_at_once_and_are_saved(cx: &mut TestAppContext)
             settings.font = Font::Inter;
             settings.language = Some(Language::Spanish.code().into());
         });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         let title = window.find(shell::TITLE_ID);
         assert_eq!(

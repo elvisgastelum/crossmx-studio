@@ -356,3 +356,18 @@ fn quitting_saves_the_window_size(cx: &mut TestAppContext) {
     let reopened = Store::open(&path).unwrap().app_settings().unwrap();
     assert_eq!(reopened.window_size, Some(resized));
 }
+
+#[gpui_kit::test]
+fn settings_can_be_read_while_the_shell_updates(cx: &mut TestAppContext) {
+    // As a screen does from its `new`, which runs inside the shell update.
+    let (handle, shell) = open(cx);
+    cx.update_window(handle, |_, window, cx| {
+        shell.update(cx, |_, cx| {
+            assert_eq!(shell::settings(cx).language.as_deref(), Some("en"));
+            shell::navigate(Route::Fonts, window, cx);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(route(cx, &shell), Some(Route::Fonts));
+}

@@ -16,8 +16,9 @@ use crate::i18n;
 
 type Action = dyn Fn(&mut Window, &mut App);
 
-/// A dialog with Cancel and one primary `action`, which also runs on Enter.
-/// The dialog closes first, then `on_action` runs, so it may open another
+/// A dialog with Cancel and one primary `action`. Enter presses the focused
+/// button (Cancel when it opens) and confirms when no focused control takes
+/// it. The dialog closes first, then `on_action` runs, so it may open another
 /// dialog or navigate. The title names the dialog for screen readers.
 pub fn confirm(
     window: &mut Window,

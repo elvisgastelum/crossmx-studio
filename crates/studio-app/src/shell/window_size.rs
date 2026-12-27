@@ -19,9 +19,21 @@ pub fn initial(saved: Option<WindowSize>) -> Size<Pixels> {
     }
 }
 
-/// The size to save: the windowed size, also while maximized or full screen.
-pub fn restore_size(bounds: WindowBounds) -> WindowSize {
-    let size = bounds.get_bounds().size;
+/// The size to save, only while the window is windowed: X11 reports the
+/// maximized size, not the size to restore.
+pub fn windowed_size(bounds: WindowBounds) -> Option<WindowSize> {
+    match bounds {
+        WindowBounds::Windowed(bounds) => Some(to_saved(bounds.size)),
+        WindowBounds::Maximized(_) | WindowBounds::Fullscreen(_) => None,
+    }
+}
+
+/// [`initial`] as a size to save.
+pub fn initial_size(saved: Option<WindowSize>) -> WindowSize {
+    to_saved(initial(saved))
+}
+
+fn to_saved(size: Size<Pixels>) -> WindowSize {
     WindowSize {
         width: f32::from(size.width).round().max(0.0) as u32,
         height: f32::from(size.height).round().max(0.0) as u32,
@@ -62,14 +74,16 @@ mod tests {
     }
 
     #[test]
-    fn a_maximized_window_saves_its_windowed_size() {
+    fn only_a_windowed_size_is_kept() {
         let bounds = Bounds::new(point(px(0.0), px(0.0)), size(px(900.4), px(640.6)));
         assert_eq!(
-            restore_size(WindowBounds::Maximized(bounds)),
-            WindowSize {
+            windowed_size(WindowBounds::Windowed(bounds)),
+            Some(WindowSize {
                 width: 900,
                 height: 641
-            }
+            })
         );
+        assert_eq!(windowed_size(WindowBounds::Maximized(bounds)), None);
+        assert_eq!(windowed_size(WindowBounds::Fullscreen(bounds)), None);
     }
 }
