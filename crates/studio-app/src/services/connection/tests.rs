@@ -47,6 +47,7 @@ fn options_for(fakes: &[&FakeReader]) -> Options {
         },
         client: client(),
         local_network_blocked: || false,
+        poll_every: POLL_EVERY,
     }
 }
 

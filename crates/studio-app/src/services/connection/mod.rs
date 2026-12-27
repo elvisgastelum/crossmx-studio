@@ -7,6 +7,7 @@
 //! nothing else during a transfer.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use gpui::{App, Global};
 use studio_protocol::client::{ClientOptions, Error};
@@ -25,7 +26,17 @@ pub struct Options {
     pub client: ClientOptions,
     /// Whether the system blocks this app from the local network.
     pub local_network_blocked: fn() -> bool,
+    /// How often the connect screen asks the chosen reader for its status.
+    pub poll_every: Duration,
 }
+
+/// How often the chosen reader is asked for its status. A reader that closes
+/// File Transfer, sleeps or loses Wi-Fi leaves the network, so the next poll
+/// fails at the connect timeout (3 s): it shows as gone within 8 s. If it
+/// leaves while answering a poll, that poll first ends as busy (5 s request
+/// timeout) and the next one finds it gone, within about 13 s. One small
+/// request every 5 s leaves the reader free for other work.
+pub const POLL_EVERY: Duration = Duration::from_secs(5);
 
 impl Default for Options {
     fn default() -> Self {
@@ -33,6 +44,7 @@ impl Default for Options {
             search: discovery::Options::default(),
             client: ClientOptions::default(),
             local_network_blocked,
+            poll_every: POLL_EVERY,
         }
     }
 }
