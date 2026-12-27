@@ -41,6 +41,12 @@ name = "window_images"
 path = "tests/window_images.rs"
 harness = false
 
+# Connects to a fake reader by keyboard only, checking the focus ring at each step.
+[[test]]
+name = "keyboard_connect"
+path = "tests/keyboard_connect.rs"
+harness = false
+
 [features]
 # Compile Metal shaders at run time, for macOS hosts without full Xcode.
 runtime-shaders = ["gpui_platform/runtime_shaders"]
