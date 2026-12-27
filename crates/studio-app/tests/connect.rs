@@ -193,6 +193,18 @@ fn click(cx: &mut TestAppContext, handle: AnyWindowHandle, id: &'static str) {
     cx.run_until_parked();
 }
 
+/// Waits until nothing listens at `addr`: a stopped fake closes its socket a
+/// little later, and a connection in between is reset instead of refused.
+fn wait_closed(addr: std::net::SocketAddr) {
+    for _ in 0..300 {
+        if std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(200)).is_err() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("{addr} still accepts connections");
+}
+
 fn found(window: &Window) -> bool {
     window.try_find("connect-reader-0").is_some()
 }
@@ -363,7 +375,9 @@ fn a_reader_that_closes_stops_answering(cx: &mut TestAppContext) {
             Some(connected())
         );
     });
+    let addr = fake.http_addr();
     drop(fake);
+    wait_closed(addr);
     click(cx, handle, "connect-reader-0-manage");
     wait(
         cx,

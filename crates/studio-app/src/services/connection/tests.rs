@@ -74,6 +74,18 @@ fn reader_with(status: Status, sources: Vec<Source>) -> Reader {
     }
 }
 
+/// Waits until nothing listens at `addr`: a stopped fake closes its socket a
+/// little later, and a connection in between is reset instead of refused.
+fn wait_closed(addr: std::net::SocketAddr) {
+    for _ in 0..300 {
+        if std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(200)).is_err() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("{addr} still accepts connections");
+}
+
 #[test]
 fn errors_map_to_problems() {
     let cases = [
@@ -217,7 +229,11 @@ async fn a_running_transfer_is_the_live_signal() {
 async fn a_closed_file_screen_stops_answering() {
     let fake = FakeReader::start().await.unwrap();
     let reader = known(&fake).await;
+    let addr = fake.http_addr();
     drop(fake);
+    tokio::task::spawn_blocking(move || wait_closed(addr))
+        .await
+        .unwrap();
     let gate = gates().gate(&reader_id(&reader));
     assert_eq!(
         check(&reader, &gate, &client()).await,
