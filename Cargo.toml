@@ -50,6 +50,10 @@ dirs = "=6.0.0"
 
 # Translations.
 rust-i18n = "=4.2.4"
+# The system language on macOS, Windows and Linux (already used by gpui).
+sys-locale = "=0.3.2"
+# Compares the app version with the newest GitHub release (already in the tree).
+semver = "=1.0.28"
 
 # Local log file and its cleaning rules (same versions gpui already pulls in).
 log = "=0.4.35"

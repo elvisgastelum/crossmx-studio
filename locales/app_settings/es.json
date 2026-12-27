@@ -1,5 +1,46 @@
 {
   "app_settings": {
-    "title": "Ajustes de la app"
+    "title": "Ajustes de la app",
+    "look": {
+      "title": "Aspecto e idioma"
+    },
+    "theme": {
+      "label": "Tema",
+      "system": "Igual que el sistema",
+      "light": "Claro",
+      "dark": "Oscuro"
+    },
+    "font": {
+      "label": "Fuente"
+    },
+    "language": {
+      "label": "Idioma",
+      "system": "Igual que el sistema"
+    },
+    "privacy": {
+      "title": "Privacidad y registro",
+      "no_usage_data": "CrossMX Studio no envía datos de uso. La búsqueda de actualizaciones solo lee la lista de versiones en GitHub.",
+      "copy_log": "Copiar registro",
+      "log_copied": "El registro limpio está en el portapapeles. Se quitaron nombres de usuario, direcciones, números de serie y claves.",
+      "log_failed": "No se pudo leer el registro."
+    },
+    "updates": {
+      "title": "Actualizaciones",
+      "check": "Buscar actualizaciones",
+      "checking": "Buscando actualizaciones…",
+      "up_to_date": "Tienes la versión más reciente.",
+      "newer": "La versión %{version} está disponible.",
+      "open_page": "Abrir la página de la versión",
+      "offline": "Sin conexión a internet. Inténtalo de nuevo cuando estés en línea.",
+      "failed": "La búsqueda de actualizaciones no funcionó. Inténtalo más tarde.",
+      "manual": "Studio nunca descarga ni instala actualizaciones por sí solo."
+    },
+    "about": {
+      "title": "Acerca de",
+      "version": "Versión %{version}",
+      "licences": "Licencias",
+      "show": "Mostrar la licencia de %{name}",
+      "hide": "Ocultar la licencia de %{name}"
+    }
   }
 }

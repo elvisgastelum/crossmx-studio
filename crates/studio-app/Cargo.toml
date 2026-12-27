@@ -20,6 +20,10 @@ gpui_platform.workspace = true
 gpui-kit.workspace = true
 tokio.workspace = true
 rust-i18n.workspace = true
+sys-locale.workspace = true
+semver.workspace = true
+reqwest.workspace = true
+serde_json.workspace = true
 dirs.workspace = true
 log.workspace = true
 regex.workspace = true
@@ -29,7 +33,6 @@ keepawake.workspace = true
 tempfile.workspace = true
 gpui-kit = { workspace = true, features = ["test-support"] }
 image.workspace = true
-serde_json.workspace = true
 
 # Renders the window offscreen in light, dark, English and Spanish (see the test header).
 [[test]]
