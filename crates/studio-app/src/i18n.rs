@@ -30,19 +30,28 @@ impl Language {
             .find(|language| language.code() == base)
     }
 
-    /// The saved choice, else the system language from the usual locale
-    /// variables, else English.
+    /// The saved choice, else the first system language the app has, else
+    /// English. The system list comes from the OS settings on macOS and
+    /// Windows and from the locale variables on Linux, so the app follows
+    /// the system language however it was started.
     pub fn resolve(saved: Option<&str>) -> Self {
+        Self::resolve_from(saved, sys_locale::get_locales())
+    }
+
+    /// [`Self::resolve`] with the system languages given, most preferred first.
+    pub fn resolve_from(saved: Option<&str>, system: impl IntoIterator<Item = String>) -> Self {
         saved
             .and_then(Self::from_code)
-            .or_else(|| {
-                ["LC_ALL", "LC_MESSAGES", "LANG"]
-                    .into_iter()
-                    .filter_map(|name| std::env::var(name).ok())
-                    .find(|value| !value.is_empty())
-                    .and_then(|value| Self::from_code(&value))
-            })
+            .or_else(|| system.into_iter().find_map(|code| Self::from_code(&code)))
             .unwrap_or_default()
+    }
+
+    /// The language's name in itself, for the language choice.
+    pub const fn native_name(self) -> &'static str {
+        match self {
+            Language::English => "English",
+            Language::Spanish => "Español",
+        }
     }
 
     /// Makes this the language of every later `t!` call.

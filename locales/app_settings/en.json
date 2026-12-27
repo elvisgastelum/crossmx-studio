@@ -1,5 +1,46 @@
 {
   "app_settings": {
-    "title": "App settings"
+    "title": "App settings",
+    "look": {
+      "title": "Look and language"
+    },
+    "theme": {
+      "label": "Theme",
+      "system": "Same as the system",
+      "light": "Light",
+      "dark": "Dark"
+    },
+    "font": {
+      "label": "Font"
+    },
+    "language": {
+      "label": "Language",
+      "system": "Same as the system"
+    },
+    "privacy": {
+      "title": "Privacy and log",
+      "no_usage_data": "CrossMX Studio sends no usage data. The update check only reads the list of releases on GitHub.",
+      "copy_log": "Copy log",
+      "log_copied": "The cleaned log is on the clipboard. User names, addresses, serial numbers and keys are removed.",
+      "log_failed": "The log could not be read."
+    },
+    "updates": {
+      "title": "Updates",
+      "check": "Check for updates",
+      "checking": "Checking for updates…",
+      "up_to_date": "You have the newest version.",
+      "newer": "Version %{version} is available.",
+      "open_page": "Open the release page",
+      "offline": "No internet connection. Try again when you are online.",
+      "failed": "The update check did not work. Try again later.",
+      "manual": "Studio never downloads or installs updates by itself."
+    },
+    "about": {
+      "title": "About",
+      "version": "Version %{version}",
+      "licences": "Licences",
+      "show": "Show the %{name} licence",
+      "hide": "Hide the %{name} licence"
+    }
   }
 }
