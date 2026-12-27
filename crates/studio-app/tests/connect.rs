@@ -527,6 +527,53 @@ fn a_wrong_address_says_why(cx: &mut TestAppContext) {
             language,
         );
     });
+
+    // `.invalid` never resolves (RFC 6761).
+    click(cx, handle, "connect-address");
+    frame(cx, handle, |window, cx| {
+        window.press("end", cx);
+        for _ in 0.."a b".len() {
+            window.press("backspace", cx);
+        }
+        window.input("no-reader.invalid", cx);
+    });
+    click(cx, handle, "connect-add");
+    wait(
+        cx,
+        handle,
+        shows("connect-add-problem", "connect.problems.no_answer.message"),
+    );
+    in_both(cx, handle, |window, language| {
+        assert_text(
+            window,
+            "connect-add-problem",
+            "connect.problems.no_answer.message",
+            language,
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn three_readers_ask_to_choose_one(cx: &mut TestAppContext) {
+    let net = Net::new(cx);
+    let fakes = [
+        net.fake(1, Profile::x4()),
+        net.fake(2, Profile::x3()),
+        net.fake(3, Profile::x4_pro()),
+    ];
+    use_fakes(cx, &[&fakes[0], &fakes[1], &fakes[2]], false);
+    let (handle, _) = open(cx);
+    wait(cx, handle, |window| {
+        window.try_find("connect-reader-2").is_some()
+    });
+    in_both(cx, handle, |window, language| {
+        assert_text(
+            window,
+            "connect-notice-readers",
+            "connect.notices.several_readers",
+            language,
+        );
+    });
 }
 
 #[gpui_kit::test]

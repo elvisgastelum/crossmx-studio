@@ -82,19 +82,18 @@ pub fn new(window: &mut Window, cx: &mut App) -> Entity<ConnectScreen> {
         };
         // A reader answers nothing during a transfer, so a search would
         // drop it: keep its card and search later.
-        let busy = connection::selected(cx).and_then(|selected| {
-            let gate = connection::gates(cx).gate(&selected.id);
-            connection::transfer(&gate).map(|running| (selected, running))
-        });
-        match busy {
-            Some((selected, running)) => {
+        if connection::busy(cx) {
+            if let Some(selected) = connection::selected(cx) {
+                let gate = connection::gates(cx).gate(&selected.id);
+                let link = match connection::transfer(&gate) {
+                    Some(running) => Link::Transferring(running.label),
+                    None => Link::Found,
+                };
                 let card = screen.card(selected.reader, selected.id, cx);
-                screen.cards.push(Card {
-                    link: Link::Transferring(running.label),
-                    ..card
-                });
+                screen.cards.push(Card { link, ..card });
             }
-            None => screen.start_search(cx),
+        } else {
+            screen.start_search(cx);
         }
         screen
     })
@@ -120,11 +119,14 @@ impl ConnectScreen {
     }
 
     fn start_search(&mut self, cx: &mut Context<Self>) {
-        self.search_problem = None;
-        self.search = None;
         let Some(runtime) = runtime(cx) else {
             return;
         };
+        if connection::busy(cx) {
+            return;
+        }
+        self.search_problem = None;
+        self.search = None;
         self.cards.clear();
         self.phase = Phase::Searching;
         let options = connection::options(cx);
@@ -152,20 +154,34 @@ impl ConnectScreen {
     }
 
     /// Adds a card, or gives the card of the same reader its new status.
-    fn upsert(&mut self, reader: Reader, cx: &mut Context<Self>) {
+    fn upsert(&mut self, mut reader: Reader, cx: &mut Context<Self>) {
         let id = connection::reader_id(&reader);
-        let at = self
-            .cards
-            .iter()
-            .position(|card| card.id == id || card.reader.http == reader.http);
-        match at {
-            Some(at) if self.cards[at].id == id => self.cards[at].reader = reader,
-            Some(at) => self.cards[at] = self.card(reader, id, cx),
+        // Another reader's old card at this address is out of date.
+        self.cards
+            .retain(|card| card.id == id || card.reader.http != reader.http);
+        match self.card_mut(&id) {
+            Some(card) => {
+                // A typed address knows less than discovery did.
+                let old = &card.reader;
+                if reader.hostname.is_none() {
+                    reader.hostname.clone_from(&old.hostname);
+                }
+                reader.ws_port = reader.ws_port.or(old.ws_port);
+                reader.sources.extend(old.sources.iter().copied());
+                reader.sources.sort();
+                reader.sources.dedup();
+                card.reader = reader.clone();
+                if !matches!(card.link, Link::Transferring(_)) {
+                    card.check = None;
+                    card.link = Link::Found;
+                }
+            }
             None => {
-                let card = self.card(reader, id, cx);
+                let card = self.card(reader.clone(), id, cx);
                 self.cards.push(card);
             }
         }
+        connection::refresh_selected(&reader, cx);
     }
 
     fn card(&self, reader: Reader, id: ReaderId, cx: &mut Context<Self>) -> Card {
@@ -283,6 +299,9 @@ impl ConnectScreen {
         let Some(runtime) = runtime(cx) else {
             return;
         };
+        if self.adding || connection::busy(cx) {
+            return;
+        }
         let text = self.address.read(cx).value();
         let options = connection::options(cx);
         self.add_problem = None;
@@ -490,6 +509,8 @@ impl ConnectScreen {
         let title = typography::TITLE;
         let (label, state) = if self.adding {
             ("connect.add.adding", State::Disabled)
+        } else if connection::busy(cx) {
+            ("connect.add.button", State::Disabled)
         } else {
             ("connect.add.button", State::Default)
         };
@@ -597,12 +618,8 @@ impl Render for ConnectScreen {
                 content = content.child(self.card_view(i, card, cx));
             }
             // A search asks every reader for its status, which must not
-            // happen during a transfer.
-            let transferring = self
-                .cards
-                .iter()
-                .any(|card| matches!(card.link, Link::Transferring(_)));
-            let state = if transferring {
+            // happen while one is busy.
+            let state = if connection::busy(cx) {
                 State::Disabled
             } else {
                 State::Default

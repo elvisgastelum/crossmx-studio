@@ -119,6 +119,15 @@ impl Gates {
             .or_insert_with(|| Gate::new(reader.clone(), Arc::clone(&self.awake)))
             .clone()
     }
+
+    /// The operations running now, one per busy reader.
+    pub fn running(&self) -> Vec<(ReaderId, OperationInfo)> {
+        let gates = self.gates.lock().unwrap_or_else(PoisonError::into_inner);
+        gates
+            .iter()
+            .filter_map(|(id, gate)| gate.snapshot().running.map(|info| (id.clone(), info)))
+            .collect()
+    }
 }
 
 /// The one-task-at-a-time rule for one reader. Clones share the same gate.

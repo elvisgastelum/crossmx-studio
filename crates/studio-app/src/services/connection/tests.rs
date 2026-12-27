@@ -84,7 +84,9 @@ fn errors_map_to_problems() {
         (Error::NameNotFound("x".into()), false, Problem::NoAnswer),
         (Error::Refused, false, Problem::NotAReader),
         (Error::NotAReader("html".into()), false, Problem::NotAReader),
-        (Error::HttpStatus(500), true, Problem::NotAReader),
+        (Error::HttpStatus(500), true, Problem::ConnectionLost),
+        (Error::HttpStatus(404), false, Problem::NotAReader),
+        (Error::Network("reset".into()), false, Problem::NoAnswer),
         (
             Error::InvalidAddress("a b".into()),
             false,
@@ -241,4 +243,28 @@ async fn the_probe_reads_the_same_identity() {
     let reader = known(&fake).await;
     let probe = ReaderProbe::new(reader.clone(), client());
     assert_eq!(probe.read_identity().await, Ok(reader_id(&reader)));
+}
+
+#[tokio::test]
+async fn the_probe_tells_another_reader_at_the_same_address() {
+    // Neither sends a deviceId; the discovery hostname holds the same MAC.
+    let first = FakeReader::start().await.unwrap();
+    first.inject(FaultRule::new(Fault::MissingDeviceId));
+    let other = FakeReader::builder()
+        .profile(Profile::x3())
+        .start()
+        .await
+        .unwrap();
+    other.inject(FaultRule::new(Fault::MissingDeviceId));
+    let reader = known(&first).await;
+    let expected = reader_id(&reader);
+    let moved = Reader {
+        http: other.http_addr(),
+        ..reader
+    };
+    let found = ReaderProbe::new(moved, client())
+        .read_identity()
+        .await
+        .unwrap();
+    assert_ne!(found, expected);
 }

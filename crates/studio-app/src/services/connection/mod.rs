@@ -10,8 +10,8 @@ use std::sync::Arc;
 
 use gpui::{App, Global};
 use studio_protocol::client::{ClientOptions, Error};
-use studio_protocol::discovery::{self, Reader, Source};
-use studio_protocol::status::Mode;
+use studio_protocol::discovery::{self, Identity, Reader, Source};
+use studio_protocol::status::{Mode, Status};
 
 use crate::services::operations::{
     BoxFuture, Gate, Gates, IdentityProbe, KeepAwake, OperationInfo, OperationKind, ProbeError,
@@ -89,12 +89,33 @@ pub fn select(reader: &Reader, cx: &mut App) {
     });
 }
 
-/// The gate key of a reader. A reader with no identity is known by its
-/// address; its probe then fails, so nothing is written to it.
+/// The gate key of a reader: what its status says it is. The MAC in a
+/// discovery hostname is not used, since the probe cannot read it again. A
+/// reader with neither is known by its address; its probe then fails, so
+/// nothing is written to it.
 pub fn reader_id(reader: &Reader) -> ReaderId {
-    match reader.identity() {
-        Some(identity) => ReaderId(identity.to_string()),
-        None => ReaderId(format!("address:{}", reader.http)),
+    status_id(&reader.status).unwrap_or_else(|| ReaderId(format!("address:{}", reader.http)))
+}
+
+fn status_id(status: &Status) -> Option<ReaderId> {
+    let identity = match (&status.device_id, &status.serial) {
+        (Some(id), _) => Identity::DeviceId(id.clone()),
+        (None, Some(serial)) => Identity::Serial(serial.clone()),
+        (None, None) => return None,
+    };
+    Some(ReaderId(identity.to_string()))
+}
+
+/// Whether any reader runs an operation now. A busy reader answers nothing
+/// else, so searches and typed addresses wait until it ends.
+pub fn busy(cx: &mut App) -> bool {
+    !gates(cx).running().is_empty()
+}
+
+/// Makes `reader` the chosen one again when it is, for its newer address.
+pub fn refresh_selected(reader: &Reader, cx: &mut App) {
+    if selected(cx).is_some_and(|selected| selected.id == reader_id(reader)) {
+        select(reader, cx);
     }
 }
 
@@ -184,10 +205,12 @@ pub fn problem(error: &Error, known: bool) -> Problem {
         Error::FileScreenClosed => Problem::StoppedAnswering,
         Error::Timeout if known => Problem::Busy,
         Error::Timeout | Error::Unreachable | Error::NameNotFound(_) => Problem::NoAnswer,
+        // A known reader that answers with an error is still a reader.
+        Error::HttpStatus(_) | Error::Network(_) if known => Problem::ConnectionLost,
         // A closed port answered: the host is up, but no reader listens.
         Error::Refused | Error::NotAReader(_) | Error::HttpStatus(_) => Problem::NotAReader,
         Error::InvalidAddress(_) => Problem::InvalidAddress,
-        Error::Network(_) => Problem::ConnectionLost,
+        Error::Network(_) => Problem::NoAnswer,
     }
 }
 
@@ -277,15 +300,7 @@ impl IdentityProbe for ReaderProbe {
                 .status()
                 .await
                 .map_err(|error| ProbeError(error.to_string()))?;
-            // The hostname comes from discovery, not from the status reply.
-            let now = Reader {
-                status,
-                ..self.reader.clone()
-            };
-            match now.identity() {
-                Some(identity) => Ok(ReaderId(identity.to_string())),
-                None => Err(ProbeError("the reader did not say who it is".into())),
-            }
+            status_id(&status).ok_or_else(|| ProbeError("the reader did not say who it is".into()))
         })
     }
 }
