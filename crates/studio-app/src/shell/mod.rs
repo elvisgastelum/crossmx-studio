@@ -338,9 +338,14 @@ impl Shell {
             Some(route) => route.title(),
             None => i18n::text("shell.app_name"),
         };
+        let selected = self
+            .route
+            .filter(|route| *route != Route::Connect)
+            .and_then(|_| crate::services::connection::selected(cx));
         h_flex()
             .w_full()
             .flex_none()
+            .gap(px(spacing::MD))
             .px(px(spacing::XL))
             .py(px(spacing::LG))
             .border_b(px(border::HAIRLINE))
@@ -358,6 +363,21 @@ impl Shell {
                     .text_color(p.text.hsla())
                     .child(title),
             )
+            .children(selected.map(|selected| {
+                let text: SharedString = format!(
+                    "{}: {}",
+                    i18n::text("connect.selected_reader"),
+                    selected.name
+                )
+                .into();
+                div()
+                    .id("shell-selected-reader")
+                    .role(Role::Label)
+                    .test_support()
+                    .aria_label(text.clone())
+                    .text_color(p.text_muted.hsla())
+                    .child(text)
+            }))
             .into_any_element()
     }
 

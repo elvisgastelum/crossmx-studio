@@ -31,6 +31,7 @@ keepawake.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+studio-fake-reader = { path = "../studio-fake-reader" }
 gpui-kit = { workspace = true, features = ["test-support"] }
 image.workspace = true
 

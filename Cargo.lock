@@ -7582,6 +7582,7 @@ dependencies = [
  "semver",
  "serde_json",
  "studio-design",
+ "studio-fake-reader",
  "studio-protocol",
  "studio-store",
  "studio-usb",

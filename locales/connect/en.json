@@ -1,5 +1,100 @@
 {
   "connect": {
-    "title": "Connect"
+    "title": "Connect",
+    "states": {
+      "empty": {
+        "message": "No reader found. On the reader, open File Transfer. Then check that this computer and the reader are on the same Wi-Fi network, or join the reader's hotspot from this computer.",
+        "next_step": "Search again"
+      },
+      "loading": {
+        "message": "Looking for readers on this network…",
+        "next_step": "Stop searching"
+      },
+      "error": {
+        "message": "The search for readers did not finish.",
+        "next_step": "Search again"
+      },
+      "offline": {
+        "message": "This computer is not on a network. Join the reader's Wi-Fi network or its hotspot.",
+        "next_step": "Search again"
+      }
+    },
+    "notices": {
+      "no_login": "Anyone on the same network can reach the reader, because it has no login.",
+      "hotspot": "You are connected to the reader's hotspot, which has no internet. Keep it to manage the reader; switch back to your Wi-Fi when you finish.",
+      "two_readers": "Two readers found. Choose the one you want to manage.",
+      "several_readers": "Several readers found. Choose the one you want to manage."
+    },
+    "card": {
+      "model": "Model",
+      "firmware": "Firmware",
+      "connection": "Connection",
+      "signal": "Signal",
+      "untested": "Untested: files only",
+      "unknown_model": "Unknown model",
+      "unknown_version": "Unknown"
+    },
+    "connection": {
+      "found": "Found on Wi-Fi",
+      "found_hotspot": "Found on the reader's hotspot",
+      "checking": "Checking…",
+      "connected": "Connected",
+      "transferring": "Transfer in progress"
+    },
+    "signal": {
+      "strong": "Strong",
+      "good": "Good",
+      "weak": "Weak",
+      "unknown": "Not reported"
+    },
+    "actions": {
+      "manage": "Manage this reader",
+      "managing": "Managing this reader",
+      "search_again": "Search again"
+    },
+    "add": {
+      "title": "Add by address",
+      "label": "Reader address",
+      "placeholder": "192.168.1.20",
+      "hint": "Type the address shown on the reader's File Transfer screen.",
+      "button": "Add",
+      "adding": "Adding…"
+    },
+    "problems": {
+      "stopped_answering": {
+        "message": "The reader stopped answering. It may have closed File Transfer, gone to sleep or lost Wi-Fi. Wake the reader, open File Transfer again, and check that this computer and the reader are on the same network.",
+        "next_step": "Try again"
+      },
+      "connection_lost": {
+        "message": "The connection was lost. Check that this computer and the reader are on the same network, then try again.",
+        "next_step": "Try again"
+      },
+      "busy": {
+        "message": "The reader is connected but did not answer in time. It may be busy. Try again in a moment.",
+        "next_step": "Try again"
+      },
+      "not_a_reader": {
+        "message": "Something answered at this address, but it is not a CrossMX reader. Check the address shown on the reader's screen.",
+        "next_step": "Try again"
+      },
+      "no_answer": {
+        "message": "No reader answered at this address. Check the address shown on the reader's screen and that File Transfer is open.",
+        "next_step": "Try again"
+      },
+      "invalid_address": {
+        "message": "This is not an address. Type the address shown on the reader's screen, for example 192.168.1.20.",
+        "next_step": "Try again"
+      },
+      "local_network_blocked": {
+        "message": "CrossMX Studio is not allowed to see your local network. Turn it on in System Settings > Privacy & Security > Local Network.",
+        "next_step": "Search again"
+      }
+    },
+    "selected_reader": "Reader",
+    "board": {
+      "x3": "Xteink X3",
+      "x4": "Xteink X4",
+      "x4_pro": "Xteink X4 Pro"
+    }
   }
 }
