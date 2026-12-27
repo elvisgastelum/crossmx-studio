@@ -5,7 +5,7 @@
 //!   navigation follow. Tab walks from the launch focus to the Manage button
 //!   of the reader card, and Enter connects. Then Tab walks the rest of the
 //!   screen back to the Manage button.
-//! - At every step exactly one control holds focus, it has a name, and its
+//! - At every step one control holds focus, it has a name, and its
 //!   focus ring shows: just outside each side of the control the pixels are
 //!   the ring colour at half strength over the same frame without focus, with
 //!   3:1 contrast against it (WCAG 1.4.11).
@@ -404,6 +404,7 @@ mod walk {
             )),
         }
         // The rest of the screen scrolls into view, ring included.
+        let mut back = false;
         for _ in 0..MAX_TABS {
             press(&mut cx, handle, "tab");
             let on_manage = cx
@@ -412,17 +413,47 @@ mod walk {
                 })
                 .unwrap();
             if on_manage {
+                back = true;
                 break;
             }
             let shot = capture(&mut cx, handle);
             let before = unfocused(&mut cx, handle);
-            if let [(label, bounds)] = focused(&mut cx, handle).as_slice() {
-                let what = format!("{name}: keyboard focus on {label}");
-                if let Err(e) = check_ring(&what, ring, &before, &shot, *bounds) {
-                    failures.push(e);
+            // A text field also reports its inner editor; the outer element
+            // comes first and draws the ring.
+            let found = focused(&mut cx, handle);
+            match found.first() {
+                Some((_, bounds)) => {
+                    let label = found
+                        .iter()
+                        .map(|(label, _)| label)
+                        .find(|label| *label != "(no name)")
+                        .cloned()
+                        .unwrap_or_else(|| "(no name)".to_owned());
+                    let what = format!("{name}: keyboard focus on {label}");
+                    if label == "(no name)" {
+                        failures.push(format!("{what}: the control has no name"));
+                    }
+                    if let Err(e) = check_ring(&what, ring, &before, &shot, *bounds) {
+                        failures.push(e);
+                    }
+                    visited.push(label);
                 }
-                visited.push(label.clone());
+                None => failures.push(format!(
+                    "{name}: nothing has focus after Tab {}",
+                    visited.len() + 1
+                )),
             }
+        }
+        if !back {
+            failures.push(format!("{name}: Tab did not come back to {MANAGE}"));
+        }
+        let add = cx
+            .update_window(handle, |_, window, _| label(window, "connect-add"))
+            .unwrap();
+        if !visited.iter().any(|v| Some(v) == add.as_ref()) {
+            failures.push(format!(
+                "{name}: Tab never reached Add; visited {visited:?}"
+            ));
         }
         if let Some(dir) = out_dir() {
             shot.save(dir.join(format!("keyboard-connect-{name}.png")))

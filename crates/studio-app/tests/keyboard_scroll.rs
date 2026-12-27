@@ -240,15 +240,17 @@ fn tab_keeps_focus_visible_on_connect(cx: &mut TestAppContext) {
         .expect("the fake reader starts");
     net.use_fake(cx, Some(&fake));
     let handle = open(cx, Route::Connect);
-    for _ in 0..500 {
+    let card = (0..500).any(|_| {
         cx.run_until_parked();
-        if frame(cx, handle, |window, _| {
+        let shown = frame(cx, handle, |window, _| {
             window.try_find("connect-reader-0-manage").is_some()
-        }) {
-            break;
+        });
+        if !shown {
+            std::thread::sleep(Duration::from_millis(10));
         }
-        std::thread::sleep(Duration::from_millis(10));
-    }
+        shown
+    });
+    assert!(card, "the reader card never showed");
     let visited = walk(cx, handle, "connect-screen");
     let add = frame(cx, handle, |window, _| {
         window
