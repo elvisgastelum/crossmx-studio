@@ -101,6 +101,7 @@ mod walk {
             },
             client: client(),
             local_network_blocked: || false,
+            poll_every: Duration::from_secs(5),
         };
         cx.update(|cx| cx.set_global(options));
     }

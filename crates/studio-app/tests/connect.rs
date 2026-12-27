@@ -10,8 +10,11 @@
 //! - a transfer on the gate shows without any status request;
 //! - add by address: not a reader, and not an address;
 //! - a reader in hotspot mode. The fake reader always reports STA, so this
-//!   reader is read once and fed to the screen with `show_found`.
+//!   reader is read once and fed to the screen with `show_found`;
+//! - polling: a reader that goes away shows it, and connects again when back;
+//! - add by address: re-adding a failed reader at its address clears the problem.
 
+use std::net::SocketAddr;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -26,7 +29,7 @@ use studio_app::screens::{Route, StateKind};
 use studio_app::services::connection;
 use studio_app::services::operations::{OperationKind, ReaderId};
 use studio_app::shell::{self, Shell, ShellOptions, states, window_size};
-use studio_fake_reader::{FakeReader, Fault, FaultRule, Profile};
+use studio_fake_reader::{FakeReader, FakeReaderBuilder, Fault, FaultRule, Profile};
 use studio_protocol::client::ClientOptions;
 use studio_protocol::discovery::{self, Probe, identify_address};
 use studio_protocol::status::Mode;
@@ -69,16 +72,37 @@ impl Net {
     }
 
     fn fake(&self, n: u8, profile: Profile) -> FakeReader {
+        self.start(builder(n, profile))
+    }
+
+    /// The same reader as `fake(n, ..)`, back at the same addresses.
+    fn fake_at(
+        &self,
+        n: u8,
+        profile: Profile,
+        http: SocketAddr,
+        discovery: SocketAddr,
+    ) -> FakeReader {
+        self.start(
+            builder(n, profile)
+                .bind(http.ip())
+                .http_port(http.port())
+                .discovery_port(discovery.port()),
+        )
+    }
+
+    fn start(&self, builder: FakeReaderBuilder) -> FakeReader {
         self.fakes
-            .block_on(
-                FakeReader::builder()
-                    .profile(profile)
-                    .hostname(&format!("reader-{n}"))
-                    .device_secret([n; 32])
-                    .start(),
-            )
+            .block_on(builder.start())
             .expect("the fake reader starts")
     }
+}
+
+fn builder(n: u8, profile: Profile) -> FakeReaderBuilder {
+    FakeReader::builder()
+        .profile(profile)
+        .hostname(&format!("reader-{n}"))
+        .device_secret([n; 32])
 }
 
 /// Searches only the given fakes, never the real network.
@@ -100,8 +124,18 @@ fn use_fakes(cx: &mut TestAppContext, fakes: &[&FakeReader], blocked: bool) {
         },
         client: client(),
         local_network_blocked: if blocked { || true } else { || false },
+        poll_every: Duration::from_millis(200),
     };
     cx.update(|cx| cx.set_global(options));
+}
+
+/// Changes how often the screens opened from now on poll.
+fn set_poll(cx: &mut TestAppContext, every: Duration) {
+    cx.update(|cx| {
+        let mut options = connection::options(cx);
+        options.poll_every = every;
+        cx.set_global(options);
+    });
 }
 
 fn open(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<ConnectScreen>) {
@@ -195,7 +229,7 @@ fn click(cx: &mut TestAppContext, handle: AnyWindowHandle, id: &'static str) {
 
 /// Waits until nothing listens at `addr`: a stopped fake closes its socket a
 /// little later, and a connection in between is reset instead of refused.
-fn wait_closed(addr: std::net::SocketAddr) {
+fn wait_closed(addr: SocketAddr) {
     for _ in 0..300 {
         if std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(200)).is_err() {
             return;
@@ -405,6 +439,151 @@ fn a_reader_that_closes_stops_answering(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_reader_that_goes_away_and_returns_reconnects(cx: &mut TestAppContext) {
+    let net = Net::new(cx);
+    let fake = net.fake(1, Profile::x4());
+    use_fakes(cx, &[&fake], false);
+    let (handle, _) = open(cx);
+    wait(cx, handle, found);
+    click(cx, handle, "connect-reader-0-manage");
+    let connected = || {
+        value_row(
+            "connect.card.connection",
+            &i18n::text("connect.connection.connected"),
+        )
+    };
+    wait(cx, handle, |window| {
+        label(window, "connect-reader-0-connection") == Some(connected())
+    });
+    let (http, discovery) = (fake.http_addr(), fake.discovery_addr());
+    drop(fake);
+    wait_closed(http);
+    wait(
+        cx,
+        handle,
+        shows(
+            "connect-reader-0-problem",
+            "connect.problems.stopped_answering.message",
+        ),
+    );
+    in_both(cx, handle, |window, language| {
+        assert_text(
+            window,
+            "connect-reader-0-problem",
+            "connect.problems.stopped_answering.message",
+            language,
+        );
+        assert_text(
+            window,
+            "connect-reader-0-retry",
+            "connect.problems.stopped_answering.next_step",
+            language,
+        );
+    });
+
+    let _back = net.fake_at(1, Profile::x4(), http, discovery);
+    wait(cx, handle, |window| {
+        label(window, "connect-reader-0-connection") == Some(connected())
+    });
+    frame(cx, handle, |window, _| {
+        assert!(window.try_find("connect-reader-0-problem").is_none());
+        assert!(window.try_find("connect-reader-1").is_none());
+    });
+}
+
+#[gpui_kit::test]
+fn re_adding_a_reader_that_failed_at_its_address_clears_the_problem(cx: &mut TestAppContext) {
+    let net = Net::new(cx);
+    let fake = net.fake(1, Profile::x4());
+    use_fakes(cx, &[&fake], false);
+    // Only the user's actions ask the reader.
+    set_poll(cx, Duration::from_secs(3600));
+    let (handle, _) = open(cx);
+    wait(cx, handle, found);
+    let (http, discovery) = (fake.http_addr(), fake.discovery_addr());
+    drop(fake);
+    wait_closed(http);
+    click(cx, handle, "connect-reader-0-manage");
+    wait(
+        cx,
+        handle,
+        shows(
+            "connect-reader-0-problem",
+            "connect.problems.stopped_answering.message",
+        ),
+    );
+
+    let _back = net.fake_at(1, Profile::x4(), http, discovery);
+    let typed = http.to_string();
+    click(cx, handle, "connect-address");
+    frame(cx, handle, |window, cx| window.input(&typed, cx));
+    click(cx, handle, "connect-add");
+    let found_row = || {
+        value_row(
+            "connect.card.connection",
+            &i18n::text("connect.connection.found"),
+        )
+    };
+    wait(cx, handle, |window| {
+        label(window, "connect-reader-0-connection") == Some(found_row())
+    });
+    frame(cx, handle, |window, _| {
+        assert!(window.try_find("connect-reader-0-problem").is_none());
+        assert!(window.try_find("connect-reader-1").is_none());
+        assert!(window.try_find("connect-add-problem").is_none());
+    });
+}
+
+#[gpui_kit::test]
+fn polls_stop_after_three_busy_answers(cx: &mut TestAppContext) {
+    let net = Net::new(cx);
+    let fake = net.fake(1, Profile::x4());
+    use_fakes(cx, &[], false);
+    let (handle, screen) = open(cx);
+    // Accepts every connection and answers none, as a reader busy with a
+    // transfer from another computer does.
+    let silent = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let accepted = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    {
+        let (silent, accepted) = (silent.try_clone().expect("clone"), accepted.clone());
+        std::thread::spawn(move || {
+            let mut open = Vec::new();
+            for stream in silent.incoming().flatten() {
+                accepted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                open.push(stream);
+            }
+        });
+    }
+    let mut reader = net
+        .fakes
+        .block_on(identify_address(&fake.http_addr().to_string(), &client()))
+        .expect("the fake answers");
+    reader.http = silent.local_addr().expect("addr");
+    screen.update(cx, |screen, cx| screen.show_found(vec![reader], cx));
+    click(cx, handle, "connect-reader-0-manage");
+    let count = || accepted.load(std::sync::atomic::Ordering::SeqCst);
+    wait(cx, handle, |_| count() >= 3);
+    // Polls would go on every 200 ms; each busy one takes 800 ms.
+    for _ in 0..200 {
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(count(), 3);
+    wait(
+        cx,
+        handle,
+        shows("connect-reader-0-problem", "connect.problems.busy.message"),
+    );
+    // A busy retry takes the last queue slot and polls stay stopped.
+    click(cx, handle, "connect-reader-0-manage");
+    for _ in 0..200 {
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(count(), 4);
+}
+
+#[gpui_kit::test]
 fn a_slow_reader_is_busy(cx: &mut TestAppContext) {
     let net = Net::new(cx);
     let fake = net.fake(1, Profile::x4());
@@ -536,8 +715,6 @@ fn a_transfer_is_the_live_signal(cx: &mut TestAppContext) {
         label(window, "connect-reader-0-connection") == Some(row("connect.connection.connected"))
     });
 
-    // Any status request would now end as busy.
-    fake.inject(FaultRule::new(Fault::Slow(Duration::from_secs(10))));
     let gate = cx.update(|cx| {
         let id = connection::selected(cx).expect("a chosen reader").id;
         connection::gates(cx).gate(&id)
@@ -545,10 +722,15 @@ fn a_transfer_is_the_live_signal(cx: &mut TestAppContext) {
     let permit = net
         .fakes
         .block_on(gate.begin(OperationKind::Transfer, "book.epub"));
+    // Polling pauses during a transfer; a status request now would hold the
+    // fake for 10 s and the last wait would time out.
+    fake.inject(FaultRule::new(Fault::Slow(Duration::from_secs(10))));
     let transferring = || format!("{}: book.epub", row("connect.connection.transferring"));
     wait(cx, handle, |window| {
         label(window, "connect-reader-0-connection") == Some(transferring())
     });
+    // Several poll intervals.
+    std::thread::sleep(Duration::from_secs(1));
     click(cx, handle, "connect-reader-0-manage");
     in_both(cx, handle, |window, _| {
         assert_eq!(

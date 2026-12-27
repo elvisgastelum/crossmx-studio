@@ -52,7 +52,10 @@ struct Card {
     reader: Reader,
     id: ReaderId,
     link: Link,
+    /// The status request in flight, if any.
     check: Option<Work>,
+    /// Checks in a row that ended as busy.
+    unanswered: u8,
     /// Follows the reader's gate, to show transfers.
     _watch: Option<Work>,
 }
@@ -69,10 +72,19 @@ pub struct ConnectScreen {
     /// Repaints when any reader starts or ends an operation, since Search
     /// again and Add wait for every reader.
     _busy_watch: Option<Work>,
+    /// Asks the chosen reader for its status on a timer, so a reader that
+    /// goes away shows it, and one that comes back connects again.
+    _poll: Option<Work>,
 }
 
 /// How often the screen looks whether any reader is busy.
 const BUSY_EVERY: Duration = Duration::from_millis(500);
+/// Polls stop after this many busy answers in a row, until a check by the
+/// user gets an answer. A reader busy with a transfer from elsewhere accepts
+/// each poll but answers none, and it queues at most 4 connections; a fifth
+/// would fail as if the reader were gone. Meanwhile the card stays busy, even
+/// if the reader then leaves.
+const MAX_UNANSWERED: u8 = 3;
 
 pub fn new(window: &mut Window, cx: &mut App) -> Entity<ConnectScreen> {
     let placeholder = i18n::text("connect.add.placeholder");
@@ -88,6 +100,7 @@ pub fn new(window: &mut Window, cx: &mut App) -> Entity<ConnectScreen> {
             search: None,
             add: None,
             _busy_watch: None,
+            _poll: None,
         };
         // A reader answers nothing during a transfer, so a search would
         // drop it: keep its card and search later.
@@ -105,6 +118,7 @@ pub fn new(window: &mut Window, cx: &mut App) -> Entity<ConnectScreen> {
             screen.start_search(cx);
         }
         screen._busy_watch = screen.watch_busy(cx);
+        screen._poll = screen.poll_selected(cx);
         screen
     })
 }
@@ -179,6 +193,47 @@ impl ConnectScreen {
         ))
     }
 
+    fn poll_selected(&self, cx: &mut Context<Self>) -> Option<Work> {
+        let runtime = runtime(cx)?;
+        let every = connection::options(cx).poll_every;
+        Some(runtime.run_for(
+            cx,
+            move |sender| async move {
+                loop {
+                    tokio::time::sleep(every).await;
+                    if sender.send(()).is_err() {
+                        break;
+                    }
+                }
+            },
+            |this, (), cx| this.poll(cx),
+        ))
+    }
+
+    /// Checks the chosen reader without showing "Checking…", so its card
+    /// keeps the last state until the answer comes.
+    fn poll(&mut self, cx: &mut Context<Self>) {
+        let Some(selected) = connection::selected(cx) else {
+            return;
+        };
+        // A reader answers nothing else while an operation runs. A transfer
+        // shows on the card, and the gate watch checks again when it ends.
+        let gate = connection::gates(cx).gate(&selected.id);
+        if gate.snapshot().running.is_some() {
+            return;
+        }
+        let Some(card) = self.card_mut(&selected.id) else {
+            return;
+        };
+        if card.check.is_some()
+            || card.unanswered >= MAX_UNANSWERED
+            || matches!(card.link, Link::Transferring(_))
+        {
+            return;
+        }
+        self.ask(&selected.id, false, cx);
+    }
+
     fn stop_search(&mut self, cx: &mut Context<Self>) {
         self.search = None;
         self.phase = Phase::Done;
@@ -209,6 +264,7 @@ impl ConnectScreen {
                 if !matches!(card.link, Link::Transferring(_)) {
                     card.check = None;
                     card.link = Link::Found;
+                    card.unanswered = 0;
                 }
             }
             None => {
@@ -243,6 +299,7 @@ impl ConnectScreen {
             id,
             link: Link::Found,
             check: None,
+            unanswered: 0,
             _watch: watch,
         }
     }
@@ -283,6 +340,11 @@ impl ConnectScreen {
     }
 
     fn check(&mut self, id: &ReaderId, cx: &mut Context<Self>) {
+        self.ask(id, true, cx);
+    }
+
+    /// Asks the reader for its status. `show` shows "Checking…" meanwhile.
+    fn ask(&mut self, id: &ReaderId, show: bool, cx: &mut Context<Self>) {
         let Some(runtime) = runtime(cx) else {
             return;
         };
@@ -297,7 +359,9 @@ impl ConnectScreen {
             card.link = Link::Transferring(running.label);
             return;
         }
-        card.link = Link::Checking;
+        if show {
+            card.link = Link::Checking;
+        }
         let reader = card.reader.clone();
         let id = id.clone();
         card.check = Some(runtime.run_for(
@@ -314,11 +378,17 @@ impl ConnectScreen {
         let Some(card) = self.card_mut(id) else {
             return;
         };
+        // No check runs any more, so the next poll may start.
+        card.check = None;
         cx.notify();
         if let Some(running) = running {
             card.link = Link::Transferring(running.label);
             return;
         }
+        card.unanswered = match result {
+            Check::Failed(Problem::Busy) => card.unanswered.saturating_add(1),
+            _ => 0,
+        };
         match result {
             // Another reader took this address: its card replaces this one.
             Check::Answered(now) if connection::reader_id(&now) != *id => {
