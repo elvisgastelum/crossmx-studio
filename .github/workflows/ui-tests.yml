@@ -60,7 +60,7 @@ jobs:
         env:
           STUDIO_APP_IMAGE_TEST: "1"
           STUDIO_APP_IMAGE_OUT: ${{ runner.temp }}/ui-images
-        run: cargo test -p studio-app --locked --test window_images --test keyboard_connect
+        run: cargo test -p studio-app --locked --no-fail-fast --test window_images --test keyboard_connect
       - name: Keep the images
         if: always()
         uses: actions/upload-artifact@v4

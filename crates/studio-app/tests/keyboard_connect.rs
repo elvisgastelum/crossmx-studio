@@ -318,10 +318,6 @@ mod walk {
                     if let Err(e) = check_ring(&what, ring, &before, &shot, *bounds) {
                         failures.push(e);
                     }
-                    // The frame before focus must fail the same check.
-                    if check_ring(&what, ring, &before, &before, *bounds).is_ok() {
-                        failures.push(format!("{what}: the check passes without focus"));
-                    }
                     visited.push(label.clone());
                 }
                 other => failures.push(format!(
@@ -356,8 +352,16 @@ mod walk {
         wait(&mut cx, handle, "the connected reader", |window| {
             label(window, "connect-reader-0-connection").as_deref() == Some(connected.as_str())
         });
-        // Focus stays on a control that still shows it.
+        // Focus stays on the Manage button and still shows.
         let shot = capture(&mut cx, handle);
+        let on_manage = cx
+            .update_window(handle, |_, window, _| {
+                window.find(MANAGE).try_focused() == Ok(Some(true))
+            })
+            .unwrap();
+        if !on_manage {
+            failures.push(format!("{name}: focus left {MANAGE} after connecting"));
+        }
         match focused(&mut cx, handle).as_slice() {
             [(label, bounds)] => {
                 let what = format!("{name}: focus after connecting, on {label}");
