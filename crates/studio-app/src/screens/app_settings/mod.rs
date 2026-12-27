@@ -380,7 +380,10 @@ impl AppSettingsScreen {
                     .text_size(px(caption.size))
                     .line_height(px(caption.line_height))
                     .font_weight(caption.weight)
-                    .child(i18n::text("app_settings.about.licences")),
+                    .child(gpui::Text::new(
+                        "app-settings-licences-title".into(),
+                        i18n::text("app_settings.about.licences"),
+                    )),
             );
         for (index, licence) in licences().enumerate() {
             let open = self.open_licence == Some(index);

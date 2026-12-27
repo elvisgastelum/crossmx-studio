@@ -1,6 +1,6 @@
 //! The app settings screen, in English only: `app_settings_restart` changes
 //! the language in its own process. No test reaches the internet: the update
-//! check asks a closed port on this computer.
+//! check asks only addresses on this computer.
 
 mod support;
 
