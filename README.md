@@ -6,7 +6,18 @@ X4 Pro): files, settings, fonts, firmware and screenshots over Wi-Fi or USB, and
 reading stats and highlights from the reader and from a crosspoint-sync server.
 
 It is written in Rust with [GPUI](https://gpui.rs) and the
-[gpui-kit](https://gpui-kit.com) controls. Work in progress: nothing is usable yet.
+[gpui-kit](https://gpui-kit.com) controls.
+
+Work in progress. What works today:
+
+- Connect: find readers on the same Wi-Fi network, add one by its address or
+  its name (such as `crosspoint.local`), and connect to it. The app notices
+  when the reader stops answering and connects again when it is back.
+- App settings: theme, language and app font, the update check, copying the
+  log without addresses, and the licences.
+
+Files, settings, fonts, firmware, screenshots, transfers, sync, stats and
+highlights are not done yet.
 
 ## Minimum systems
 

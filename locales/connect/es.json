@@ -53,10 +53,10 @@
       "search_again": "Buscar de nuevo"
     },
     "add": {
-      "title": "Agregar por dirección",
-      "label": "Dirección del lector",
+      "title": "Agregar por dirección o nombre",
+      "label": "Dirección o nombre del lector",
       "placeholder": "192.168.1.20",
-      "hint": "Escribe la dirección que muestra el lector en la pantalla de Transferencia de archivos.",
+      "hint": "Escribe la dirección que muestra el lector en la pantalla de Transferencia de archivos, o el nombre del lector, como crosspoint.local.",
       "button": "Agregar",
       "adding": "Agregando…"
     },
@@ -82,7 +82,7 @@
         "next_step": "Intentar de nuevo"
       },
       "invalid_address": {
-        "message": "Esto no es una dirección. Escribe la dirección que muestra la pantalla del lector, por ejemplo 192.168.1.20.",
+        "message": "Esto no es una dirección ni un nombre. Escribe la dirección que muestra la pantalla del lector, por ejemplo 192.168.1.20, o el nombre del lector, por ejemplo crosspoint.local.",
         "next_step": "Intentar de nuevo"
       },
       "local_network_blocked": {

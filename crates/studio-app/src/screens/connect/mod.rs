@@ -11,7 +11,7 @@ use gpui::{
 };
 use gpui_kit::{
     TestSupportExt as _,
-    component::{Icon, IconName, input::InputState, v_flex},
+    component::{Icon, IconName, input::InputState, scroll::ScrollableElement as _, v_flex},
 };
 use studio_design::{
     controls::{self, State},
@@ -750,10 +750,11 @@ impl Render for ConnectScreen {
             )));
         }
         content = content.child(self.add_section(cx));
+        // The scrollbar container scrolls the focused control into view.
         div()
             .id("connect-screen")
+            .test_support()
             .size_full()
-            .overflow_y_scroll()
-            .child(content)
+            .child(div().size_full().overflow_y_scrollbar().child(content))
     }
 }

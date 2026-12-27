@@ -53,10 +53,10 @@
       "search_again": "Search again"
     },
     "add": {
-      "title": "Add by address",
-      "label": "Reader address",
+      "title": "Add by address or name",
+      "label": "Reader address or name",
       "placeholder": "192.168.1.20",
-      "hint": "Type the address shown on the reader's File Transfer screen.",
+      "hint": "Type the address shown on the reader's File Transfer screen, or the reader's name, such as crosspoint.local.",
       "button": "Add",
       "adding": "Adding…"
     },
@@ -82,7 +82,7 @@
         "next_step": "Try again"
       },
       "invalid_address": {
-        "message": "This is not an address. Type the address shown on the reader's screen, for example 192.168.1.20.",
+        "message": "This is not an address or a name. Type the address shown on the reader's screen, for example 192.168.1.20, or the reader's name, for example crosspoint.local.",
         "next_step": "Try again"
       },
       "local_network_blocked": {
