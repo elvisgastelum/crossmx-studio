@@ -7580,6 +7580,7 @@ dependencies = [
  "rust-i18n",
  "serde_json",
  "studio-design",
+ "studio-fake-reader",
  "studio-protocol",
  "studio-store",
  "studio-usb",
