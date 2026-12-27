@@ -24,7 +24,7 @@ use studio_app::runtime::Runtime;
 use studio_app::screens::connect::{self, ConnectScreen};
 use studio_app::screens::{Route, StateKind};
 use studio_app::services::connection;
-use studio_app::services::operations::OperationKind;
+use studio_app::services::operations::{OperationKind, ReaderId};
 use studio_app::shell::{self, Shell, ShellOptions, states, window_size};
 use studio_fake_reader::{FakeReader, Fault, FaultRule, Profile};
 use studio_protocol::client::ClientOptions;
@@ -412,6 +412,70 @@ fn a_slow_reader_is_busy(cx: &mut TestAppContext) {
             language,
         );
     });
+}
+
+#[gpui_kit::test]
+fn a_reader_that_answers_with_an_error_lost_the_connection(cx: &mut TestAppContext) {
+    let net = Net::new(cx);
+    let fake = net.fake(1, Profile::x4());
+    use_fakes(cx, &[&fake], false);
+    let (handle, _) = open(cx);
+    wait(cx, handle, found);
+    fake.inject(FaultRule::new(Fault::Status(500)).on("/api/status"));
+    click(cx, handle, "connect-reader-0-manage");
+    wait(
+        cx,
+        handle,
+        shows(
+            "connect-reader-0-problem",
+            "connect.problems.connection_lost.message",
+        ),
+    );
+    in_both(cx, handle, |window, language| {
+        assert_text(
+            window,
+            "connect-reader-0-problem",
+            "connect.problems.connection_lost.message",
+            language,
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn a_busy_reader_without_a_card_holds_search_and_add(cx: &mut TestAppContext) {
+    let net = Net::new(cx);
+    let fake = net.fake(1, Profile::x4());
+    use_fakes(cx, &[&fake], false);
+    let (handle, _) = open(cx);
+    wait(cx, handle, found);
+
+    let gate = cx.update(|cx| connection::gates(cx).gate(&ReaderId("elsewhere".into())));
+    let permit = net
+        .fakes
+        .block_on(gate.begin(OperationKind::FirmwareInstall, "firmware"));
+    let loading = states::label("connect", StateKind::Loading);
+    click(cx, handle, "connect-search-again");
+    click(cx, handle, "connect-address");
+    frame(cx, handle, |window, cx| window.input("a b", cx));
+    click(cx, handle, "connect-add");
+    frame(cx, handle, |window, _| {
+        assert!(window.try_find(loading.clone()).is_none(), "searched");
+        assert!(window.try_find("connect-add-problem").is_none(), "added");
+        window.find("connect-reader-0");
+    });
+
+    drop(permit);
+    // The screen repaints once nothing runs; then Add works again.
+    std::thread::sleep(Duration::from_millis(700));
+    click(cx, handle, "connect-add");
+    wait(
+        cx,
+        handle,
+        shows(
+            "connect-add-problem",
+            "connect.problems.invalid_address.message",
+        ),
+    );
 }
 
 #[gpui_kit::test]

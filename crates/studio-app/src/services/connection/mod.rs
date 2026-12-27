@@ -114,8 +114,28 @@ pub fn busy(cx: &mut App) -> bool {
 
 /// Makes `reader` the chosen one again when it is, for its newer address.
 pub fn refresh_selected(reader: &Reader, cx: &mut App) {
-    if selected(cx).is_some_and(|selected| selected.id == reader_id(reader)) {
-        select(reader, cx);
+    let Some(selected) = selected(cx).filter(|selected| selected.id == reader_id(reader)) else {
+        return;
+    };
+    // A typed address knows less than discovery did.
+    let mut reader = reader.clone();
+    if reader.hostname.is_none() {
+        reader.hostname = selected.reader.hostname;
+    }
+    reader.ws_port = reader.ws_port.or(selected.reader.ws_port);
+    select(&reader, cx);
+}
+
+/// Clears the choice when it is `id`, for a reader that no longer answers
+/// at its address.
+pub fn forget_selected(id: &ReaderId, cx: &mut App) {
+    let connections = cx.default_global::<Connections>();
+    if connections
+        .selected
+        .as_ref()
+        .is_some_and(|selected| selected.id == *id)
+    {
+        connections.selected = None;
     }
 }
 

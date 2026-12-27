@@ -2,6 +2,8 @@
 //! "add by address". Its work runs in `services::connection`; its words are in
 //! `locales/connect/`.
 
+use std::time::Duration;
+
 use gpui::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, InteractiveElement as _,
     IntoElement, ParentElement as _, Render, Role, SharedString, StatefulInteractiveElement as _,
@@ -64,7 +66,13 @@ pub struct ConnectScreen {
     adding: bool,
     search: Option<Work>,
     add: Option<Work>,
+    /// Repaints when any reader starts or ends an operation, since Search
+    /// again and Add wait for every reader.
+    _busy_watch: Option<Work>,
 }
+
+/// How often the screen looks whether any reader is busy.
+const BUSY_EVERY: Duration = Duration::from_millis(500);
 
 pub fn new(window: &mut Window, cx: &mut App) -> Entity<ConnectScreen> {
     let placeholder = i18n::text("connect.add.placeholder");
@@ -79,6 +87,7 @@ pub fn new(window: &mut Window, cx: &mut App) -> Entity<ConnectScreen> {
             adding: false,
             search: None,
             add: None,
+            _busy_watch: None,
         };
         // A reader answers nothing during a transfer, so a search would
         // drop it: keep its card and search later.
@@ -95,6 +104,7 @@ pub fn new(window: &mut Window, cx: &mut App) -> Entity<ConnectScreen> {
         } else {
             screen.start_search(cx);
         }
+        screen._busy_watch = screen.watch_busy(cx);
         screen
     })
 }
@@ -147,6 +157,28 @@ impl ConnectScreen {
         cx.notify();
     }
 
+    fn watch_busy(&self, cx: &mut Context<Self>) -> Option<Work> {
+        let runtime = runtime(cx)?;
+        let gates = connection::gates(cx);
+        Some(runtime.run_for(
+            cx,
+            move |sender| async move {
+                let mut was = None;
+                loop {
+                    let now = !gates.running().is_empty();
+                    if was != Some(now) {
+                        was = Some(now);
+                        if sender.send(()).is_err() {
+                            break;
+                        }
+                    }
+                    tokio::time::sleep(BUSY_EVERY).await;
+                }
+            },
+            |_, (), cx| cx.notify(),
+        ))
+    }
+
     fn stop_search(&mut self, cx: &mut Context<Self>) {
         self.search = None;
         self.phase = Phase::Done;
@@ -167,9 +199,12 @@ impl ConnectScreen {
                     reader.hostname.clone_from(&old.hostname);
                 }
                 reader.ws_port = reader.ws_port.or(old.ws_port);
-                reader.sources.extend(old.sources.iter().copied());
-                reader.sources.sort();
-                reader.sources.dedup();
+                // How it was found only holds at the same address.
+                if old.http == reader.http {
+                    reader.sources.extend(old.sources.iter().copied());
+                    reader.sources.sort();
+                    reader.sources.dedup();
+                }
                 card.reader = reader.clone();
                 if !matches!(card.link, Link::Transferring(_)) {
                     card.check = None;
@@ -285,6 +320,11 @@ impl ConnectScreen {
             return;
         }
         match result {
+            // Another reader took this address: its card replaces this one.
+            Check::Answered(now) if connection::reader_id(&now) != *id => {
+                connection::forget_selected(id, cx);
+                self.upsert(*now, cx);
+            }
             Check::Answered(now) => {
                 card.reader = *now;
                 card.link = Link::Connected;
