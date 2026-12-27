@@ -1,32 +1,550 @@
-//! The app settings screen. Its work runs in `services::updates`; its words
-//! are in `locales/app_settings/`. Not built yet: it shows the shared empty view.
+//! The app settings screen: look and language, the cleaned log, the update
+//! check and the licences. Its network work runs in `services::updates`; its
+//! words are in `locales/app_settings/`.
+//!
+//! Theme, font and language go through `shell::update_settings`, which saves
+//! them and applies them at once. The screen keeps only what it shows: the
+//! last log copy, the last update check and the open licence.
 
-use gpui::{App, AppContext as _, Context, Entity, IntoElement, Render, Window};
+use std::path::PathBuf;
 
-use crate::screens::{Route, StateKind, StateText};
-use crate::shell::{self, states};
+use gpui::{
+    AnyElement, App, AppContext as _, ClipboardItem, Context, Entity, Global,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, Role, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Task, Window, div, px,
+};
+use gpui_kit::{
+    TestSupportExt as _,
+    component::{ActiveTheme as _, live_region::LiveRegion, v_flex},
+};
+use studio_design::{
+    UiFont,
+    controls::{self, State},
+    fonts,
+    tokens::{spacing, typography},
+};
+use studio_store::{Font, Theme};
 
-/// Hidden from users until the screen is finished.
-pub const READY: bool = false;
+use crate::i18n::{self, Language};
+use crate::runtime::{Handle, Work};
+use crate::screens::{StateKind, StateText};
+use crate::services::{logs, updates};
+use crate::shell;
 
-pub struct AppSettingsScreen;
+pub const READY: bool = true;
+
+/// Element id of the update check result, used by tests.
+pub const UPDATE_STATUS_ID: &str = "app-settings-update-status";
+/// Element id of the log copy result, used by tests.
+pub const LOG_STATUS_ID: &str = "app-settings-log-status";
+/// Element id of the no-usage-data statement, used by tests.
+pub const NO_USAGE_DATA_ID: &str = "app-settings-no-usage-data";
+/// Element id of the app version line, used by tests.
+pub const VERSION_ID: &str = "app-settings-version";
+
+/// Where the screen reads the log and asks for releases. The app uses the
+/// defaults; tests set this global to a temporary folder and a local address.
+#[derive(Clone)]
+pub struct Sources {
+    pub log_dir: Option<PathBuf>,
+    pub release_url: String,
+}
+
+impl Default for Sources {
+    fn default() -> Self {
+        Self {
+            log_dir: logs::default_dir(),
+            release_url: updates::LATEST_RELEASE_URL.to_owned(),
+        }
+    }
+}
+
+impl Global for Sources {}
+
+/// A licence the About part lists.
+struct Licence {
+    /// What it covers: the app or a font family.
+    covers: SharedString,
+    name: &'static str,
+    text: &'static str,
+}
+
+fn licences() -> impl Iterator<Item = Licence> {
+    let app = Licence {
+        covers: i18n::text("shell.app_name"),
+        name: updates::APP_LICENCE,
+        text: updates::APP_LICENCE_TEXT,
+    };
+    std::iter::once(app).chain(fonts::LICENCES.iter().map(|licence| Licence {
+        covers: licence.fonts.into(),
+        name: licence.name,
+        text: licence.text,
+    }))
+}
+
+enum LogCopy {
+    Copied,
+    Failed,
+}
+
+enum UpdateCheck {
+    Idle,
+    Checking,
+    Done(updates::Outcome),
+}
+
+pub struct AppSettingsScreen {
+    sources: Sources,
+    log: Option<LogCopy>,
+    copying: Option<Task<()>>,
+    update: UpdateCheck,
+    checking: Option<Work>,
+    /// The index in [`licences`] whose text is shown.
+    open_licence: Option<usize>,
+}
 
 pub fn new(_window: &mut Window, cx: &mut App) -> Entity<AppSettingsScreen> {
-    cx.new(|_| AppSettingsScreen)
+    let sources = cx.try_global::<Sources>().cloned().unwrap_or_default();
+    cx.new(|_| AppSettingsScreen {
+        sources,
+        log: None,
+        copying: None,
+        update: UpdateCheck::Idle,
+        checking: None,
+        open_licence: None,
+    })
 }
 
 pub fn state(kind: StateKind) -> StateText {
     StateText::common(kind)
 }
 
-impl Render for AppSettingsScreen {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        states::view(
-            "app_settings",
-            StateKind::Empty,
-            &state(StateKind::Empty),
-            |window, cx| shell::navigate(Route::Connect, window, cx),
+impl AppSettingsScreen {
+    /// Copies the cleaned log to the clipboard. The files are read and
+    /// cleaned off the UI thread.
+    fn copy_log(&mut self, cx: &mut Context<Self>) {
+        let Some(dir) = self.sources.log_dir.clone() else {
+            self.log = Some(LogCopy::Failed);
+            cx.notify();
+            return;
+        };
+        let reading = cx.background_spawn(async move { logs::export(&dir) });
+        self.copying = Some(cx.spawn(async move |this, cx| {
+            let result = reading.await;
+            let _ = this.update(cx, |this, cx| {
+                this.log = Some(match result {
+                    Ok(log) => {
+                        cx.write_to_clipboard(ClipboardItem::new_string(log));
+                        LogCopy::Copied
+                    }
+                    Err(error) => {
+                        log::warn!("log not copied: {error}");
+                        LogCopy::Failed
+                    }
+                });
+                cx.notify();
+            });
+        }));
+    }
+
+    /// Asks GitHub for the newest release once. Leaving the screen cancels it.
+    fn check_updates(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.update, UpdateCheck::Checking) {
+            return;
+        }
+        let Some(runtime) = cx.try_global::<Handle>().cloned() else {
+            self.update = UpdateCheck::Done(updates::Outcome::Failed);
+            cx.notify();
+            return;
+        };
+        let url = self.sources.release_url.clone();
+        let current = updates::current_version();
+        self.update = UpdateCheck::Checking;
+        self.checking = Some(runtime.run_for(
+            cx,
+            move |sender| async move {
+                let _ = sender.send(updates::check(&url, &current).await);
+            },
+            |this, outcome, cx| {
+                this.update = UpdateCheck::Done(outcome);
+                cx.notify();
+            },
+        ));
+        cx.notify();
+    }
+
+    fn look(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let settings = shell::settings(cx);
+        let themes = [
+            (
+                Theme::System,
+                "system",
+                i18n::text("app_settings.theme.system"),
+            ),
+            (
+                Theme::Light,
+                "light",
+                i18n::text("app_settings.theme.light"),
+            ),
+            (Theme::Dark, "dark", i18n::text("app_settings.theme.dark")),
+        ]
+        .map(|(theme, id, label)| {
+            option(
+                format!("app-settings-theme-{id}"),
+                label,
+                settings.theme == theme,
+                move |settings| settings.theme = theme,
+                window,
+                cx,
+            )
+        });
+        let fonts = [
+            (Font::UbuntuSans, UiFont::UbuntuSans, "ubuntu-sans"),
+            (Font::Inter, UiFont::Inter, "inter"),
+        ]
+        .map(|(font, ui_font, id)| {
+            option(
+                format!("app-settings-font-{id}"),
+                ui_font.family(),
+                settings.font == font,
+                move |settings| settings.font = font,
+                window,
+                cx,
+            )
+        });
+        let chosen = settings.language.as_deref().and_then(Language::from_code);
+        let mut languages = vec![option(
+            "app-settings-language-system",
+            i18n::text("app_settings.language.system"),
+            chosen.is_none(),
+            |settings| settings.language = None,
+            window,
+            cx,
+        )];
+        languages.extend(Language::ALL.map(|language| {
+            option(
+                format!("app-settings-language-{}", language.code()),
+                language.native_name(),
+                chosen == Some(language),
+                move |settings| settings.language = Some(language.code().into()),
+                window,
+                cx,
+            )
+        }));
+        let body = v_flex()
+            .gap(px(spacing::LG))
+            .child(group(
+                "app-settings-theme",
+                i18n::text("app_settings.theme.label"),
+                themes,
+                cx,
+            ))
+            .child(group(
+                "app-settings-font",
+                i18n::text("app_settings.font.label"),
+                fonts,
+                cx,
+            ))
+            .child(group(
+                "app-settings-language",
+                i18n::text("app_settings.language.label"),
+                languages,
+                cx,
+            ));
+        controls::card(
+            "app-settings-look",
+            i18n::text("app_settings.look.title"),
+            body,
+            State::Default,
+            SharedString::default(),
             cx,
         )
+    }
+
+    fn privacy(&self, cx: &mut Context<Self>) -> AnyElement {
+        let this = cx.weak_entity();
+        let status = self.log.as_ref().map(|log| match log {
+            LogCopy::Copied => (i18n::text("app_settings.privacy.log_copied"), false),
+            LogCopy::Failed => (i18n::text("app_settings.privacy.log_failed"), true),
+        });
+        let body = v_flex()
+            .gap(px(spacing::MD))
+            .child(paragraph(
+                NO_USAGE_DATA_ID,
+                i18n::text("app_settings.privacy.no_usage_data"),
+                cx,
+            ))
+            .child(controls::button(
+                "app-settings-copy-log",
+                i18n::text("app_settings.privacy.copy_log"),
+                State::Default,
+                move |_, _, cx| {
+                    let _ = this.update(cx, |screen, cx| screen.copy_log(cx));
+                },
+                cx,
+            ))
+            .children(status.map(|(message, failed)| result(LOG_STATUS_ID, message, failed, cx)));
+        controls::card(
+            "app-settings-privacy",
+            i18n::text("app_settings.privacy.title"),
+            body,
+            State::Default,
+            SharedString::default(),
+            cx,
+        )
+    }
+
+    fn updates(&self, cx: &mut Context<Self>) -> AnyElement {
+        let this = cx.weak_entity();
+        let checking = matches!(self.update, UpdateCheck::Checking);
+        let status = match &self.update {
+            UpdateCheck::Idle => None,
+            UpdateCheck::Checking => Some((i18n::text("app_settings.updates.checking"), false)),
+            UpdateCheck::Done(updates::Outcome::Newer(release)) => Some((
+                rust_i18n::t!(
+                    "app_settings.updates.newer",
+                    version = release.version.to_string()
+                )
+                .to_string()
+                .into(),
+                false,
+            )),
+            UpdateCheck::Done(updates::Outcome::UpToDate) => {
+                Some((i18n::text("app_settings.updates.up_to_date"), false))
+            }
+            // No connection is a normal state, not an error.
+            UpdateCheck::Done(updates::Outcome::Offline) => {
+                Some((i18n::text("app_settings.updates.offline"), false))
+            }
+            UpdateCheck::Done(updates::Outcome::Failed) => {
+                Some((i18n::text("app_settings.updates.failed"), true))
+            }
+        };
+        let page = match &self.update {
+            UpdateCheck::Done(updates::Outcome::Newer(release)) => Some(release.page.clone()),
+            _ => None,
+        };
+        let body = v_flex()
+            .gap(px(spacing::MD))
+            .child(paragraph(
+                "app-settings-updates-manual",
+                i18n::text("app_settings.updates.manual"),
+                cx,
+            ))
+            .child(controls::button(
+                "app-settings-check-updates",
+                i18n::text("app_settings.updates.check"),
+                if checking {
+                    State::Disabled
+                } else {
+                    State::Default
+                },
+                move |_, _, cx| {
+                    let _ = this.update(cx, |screen, cx| screen.check_updates(cx));
+                },
+                cx,
+            ))
+            .children(status.map(|(message, failed)| result(UPDATE_STATUS_ID, message, failed, cx)))
+            .children(page.map(|page| {
+                controls::button(
+                    "app-settings-open-release",
+                    i18n::text("app_settings.updates.open_page"),
+                    State::Default,
+                    move |_, _, cx| cx.open_url(&page),
+                    cx,
+                )
+            }));
+        controls::card(
+            "app-settings-updates",
+            i18n::text("app_settings.updates.title"),
+            body,
+            State::Default,
+            SharedString::default(),
+            cx,
+        )
+    }
+
+    fn about(&self, cx: &mut Context<Self>) -> AnyElement {
+        let caption = typography::BODY_MEDIUM;
+        let p = controls::palette(cx);
+        let version = rust_i18n::t!(
+            "app_settings.about.version",
+            version = updates::current_version().to_string()
+        )
+        .to_string();
+        let mut body = v_flex()
+            .gap(px(spacing::MD))
+            .child(paragraph(VERSION_ID, version, cx))
+            .child(
+                div()
+                    .text_size(px(caption.size))
+                    .line_height(px(caption.line_height))
+                    .font_weight(caption.weight)
+                    .child(gpui::Text::new(
+                        "app-settings-licences-title".into(),
+                        i18n::text("app_settings.about.licences"),
+                    )),
+            );
+        for (index, licence) in licences().enumerate() {
+            let open = self.open_licence == Some(index);
+            let this = cx.weak_entity();
+            let toggle = if open {
+                rust_i18n::t!("app_settings.about.hide", name = licence.covers)
+            } else {
+                rust_i18n::t!("app_settings.about.show", name = licence.covers)
+            }
+            .to_string();
+            body = body
+                .child(paragraph(
+                    format!("app-settings-licence-{index}-name"),
+                    format!("{}: {}", licence.covers, licence.name),
+                    cx,
+                ))
+                .child(controls::button(
+                    format!("app-settings-licence-{index}"),
+                    toggle,
+                    State::Default,
+                    move |_, _, cx| {
+                        let _ = this.update(cx, |screen, cx| {
+                            screen.open_licence = if open { None } else { Some(index) };
+                            cx.notify();
+                        });
+                    },
+                    cx,
+                ));
+            if open {
+                let small = typography::CAPTION;
+                body = body.child(
+                    div()
+                        .id(format!("app-settings-licence-{index}-text"))
+                        .role(Role::Document)
+                        .test_support()
+                        .aria_label(SharedString::from(licence.name))
+                        .max_h(px(240.0))
+                        .overflow_y_scroll()
+                        .p(px(spacing::SM))
+                        .bg(p.background.hsla())
+                        .text_size(px(small.size))
+                        .line_height(px(small.line_height))
+                        .child(gpui::Text::new(
+                            format!("app-settings-licence-{index}-body").into(),
+                            licence.text.into(),
+                        )),
+                );
+            }
+        }
+        controls::card(
+            "app-settings-about",
+            i18n::text("app_settings.about.title"),
+            body,
+            State::Default,
+            SharedString::default(),
+            cx,
+        )
+    }
+}
+
+/// One choice row; picking it changes the settings through the shell.
+fn option(
+    id: impl Into<SharedString>,
+    label: impl Into<SharedString>,
+    selected: bool,
+    change: impl Fn(&mut studio_store::AppSettings) + Clone + 'static,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let id: SharedString = id.into();
+    controls::list_row(
+        id,
+        label,
+        selected,
+        State::Default,
+        SharedString::default(),
+        move |_, window, cx| shell::update_settings(window, cx, change.clone()),
+        window,
+        cx,
+    )
+}
+
+/// A labelled list of choice rows; the selected row carries a check mark.
+fn group(
+    id: &'static str,
+    label: SharedString,
+    rows: impl IntoIterator<Item = AnyElement>,
+    cx: &App,
+) -> AnyElement {
+    let style = typography::BODY_MEDIUM;
+    let p = controls::palette(cx);
+    v_flex()
+        .id(id)
+        .role(Role::List)
+        .test_support()
+        .aria_label(label.clone())
+        .gap(px(spacing::XS))
+        .child(
+            div()
+                .text_size(px(style.size))
+                .line_height(px(style.line_height))
+                .font_weight(style.weight)
+                .text_color(p.text.hsla())
+                .child(label),
+        )
+        .children(rows)
+        .into_any_element()
+}
+
+/// A paragraph that screen readers read as a label and tests find by `id`.
+fn paragraph(
+    id: impl Into<SharedString>,
+    message: impl Into<SharedString>,
+    cx: &App,
+) -> AnyElement {
+    let (id, message) = (id.into(), message.into());
+    let body = typography::BODY;
+    div()
+        .id(id.clone())
+        .test_support()
+        .aria_label(message.clone())
+        .text_size(px(body.size))
+        .line_height(px(body.line_height))
+        .text_color(controls::palette(cx).text.hsla())
+        .child(gpui::Text::new(format!("{id}-text").into(), message))
+        .into_any_element()
+}
+
+/// The words of a finished action, announced when they change. A failure
+/// says so in words and interrupts; colour only repeats it.
+fn result(id: &'static str, message: SharedString, failed: bool, cx: &App) -> AnyElement {
+    let body = typography::BODY;
+    let live = LiveRegion::new(format!("{id}-live"), message.clone())
+        .text_size(px(body.size))
+        .line_height(px(body.line_height));
+    let live = if failed {
+        live.assertive().text_color(cx.theme().danger)
+    } else {
+        live
+    };
+    div()
+        .id(id)
+        .test_support()
+        .aria_label(message)
+        .child(live)
+        .into_any_element()
+}
+
+impl Render for AppSettingsScreen {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        v_flex()
+            .id("app-settings")
+            .test_support()
+            .aria_label(i18n::text("app_settings.title"))
+            .size_full()
+            .overflow_y_scroll()
+            .p(px(spacing::XL))
+            .gap(px(spacing::LG))
+            .child(self.look(window, cx))
+            .child(self.privacy(cx))
+            .child(self.updates(cx))
+            .child(self.about(cx))
     }
 }

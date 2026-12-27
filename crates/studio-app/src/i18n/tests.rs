@@ -158,3 +158,46 @@ fn text_in_reads_the_named_language() {
     assert_eq!(text_in("common.cancel", Language::Spanish), "Cancelar");
     assert_eq!(text_in("common.cancel", Language::English), "Cancel");
 }
+
+fn system(codes: &[&str]) -> Vec<String> {
+    codes.iter().map(|code| code.to_string()).collect()
+}
+
+#[test]
+fn the_saved_language_comes_before_the_system_language() {
+    let spanish_system = system(&["es-MX"]);
+    assert_eq!(
+        Language::resolve_from(Some("en"), spanish_system.clone()),
+        Language::English
+    );
+    // An unknown saved value counts as no choice.
+    assert_eq!(
+        Language::resolve_from(Some("fr"), spanish_system.clone()),
+        Language::Spanish
+    );
+    assert_eq!(
+        Language::resolve_from(None, spanish_system),
+        Language::Spanish
+    );
+}
+
+#[test]
+fn the_first_system_language_the_app_has_wins() {
+    assert_eq!(
+        Language::resolve_from(None, system(&["fr-FR", "es-ES", "en-US"])),
+        Language::Spanish
+    );
+    assert_eq!(
+        Language::resolve_from(None, system(&["C", "en_GB.UTF-8"])),
+        Language::English
+    );
+}
+
+#[test]
+fn english_when_no_system_language_is_known() {
+    assert_eq!(
+        Language::resolve_from(None, system(&["fr-FR", "de"])),
+        Language::English
+    );
+    assert_eq!(Language::resolve_from(None, system(&[])), Language::English);
+}
