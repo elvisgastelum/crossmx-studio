@@ -5,7 +5,8 @@ name: UI tests
 # images with crates/studio-design/tests/reference/. It also runs the
 # accessibility checks (roles, names, targets, focus ring, reduced motion).
 # Then it renders the app window in light and dark, English and Spanish, and
-# compares it with crates/studio-app/tests/reference/.
+# compares it with crates/studio-app/tests/reference/, and connects to a fake
+# reader by keyboard only, checking the focus ring at each step.
 # The images are kept as an artifact; to accept a change, commit them to the
 # matching reference folder.
 
@@ -54,12 +55,12 @@ jobs:
           STUDIO_DESIGN_IMAGE_TEST: "1"
           STUDIO_DESIGN_IMAGE_OUT: ${{ runner.temp }}/ui-images
         run: cargo test -p studio-design --locked --test token_sample --test gallery --test controls
-      - name: Window images
+      - name: Window images and keyboard connect
         if: success() || failure()
         env:
           STUDIO_APP_IMAGE_TEST: "1"
           STUDIO_APP_IMAGE_OUT: ${{ runner.temp }}/ui-images
-        run: cargo test -p studio-app --locked --test window_images
+        run: cargo test -p studio-app --locked --no-fail-fast --test window_images --test keyboard_connect
       - name: Keep the images
         if: always()
         uses: actions/upload-artifact@v4
