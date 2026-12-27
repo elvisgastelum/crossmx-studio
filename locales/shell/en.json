@@ -1,0 +1,12 @@
+{
+  "shell": {
+    "app_name": "CrossMX Studio",
+    "sidebar": "Screens",
+    "states": {
+      "empty": {
+        "message": "No screen is ready in this build.",
+        "next_step": "Quit"
+      }
+    }
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "common": {
+    "cancel": "Cancelar",
+    "states": {
+      "empty": {
+        "message": "Aún no hay nada aquí.",
+        "next_step": "Conectar un lector"
+      },
+      "loading": {
+        "message": "Cargando…",
+        "next_step": "Cancelar"
+      },
+      "error": {
+        "message": "Algo salió mal.",
+        "next_step": "Reintentar"
+      },
+      "offline": {
+        "message": "No hay ningún lector conectado.",
+        "next_step": "Conectar un lector"
+      }
+    }
+  }
+}
