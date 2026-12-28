@@ -5,6 +5,8 @@
 //!   the app does not support are marked untested;
 //! - no reader: the empty view; blocked local network: the error view;
 //! - two readers: the choice notice, then the chosen reader in the shell title;
+//! - away from Connect, the shell title shows a chosen reader that has gone,
+//!   not while a transfer runs, and shows it connected again when it is back;
 //! - manage: connected, then stopped answering after the reader closes;
 //! - a reader that answers too slowly: busy;
 //! - a transfer on the gate shows without any status request;
@@ -12,6 +14,8 @@
 //!   localhost adds the reader;
 //! - a reader in hotspot mode. The fake reader always reports STA, so this
 //!   reader is read once and fed to the screen with `show_found`;
+//! - away from Connect, a busy reader is not gone and polls stop after three
+//!   busy answers; a busy answer clears "gone";
 //! - polling: a reader that goes away shows it, and connects again when back;
 //! - add by address: re-adding a failed reader at its address clears the problem.
 
@@ -329,11 +333,8 @@ fn a_blocked_local_network_shows_the_error_view(cx: &mut TestAppContext) {
     });
 }
 
-#[gpui_kit::test]
-fn the_chosen_of_two_readers_shows_in_the_shell(cx: &mut TestAppContext) {
-    let net = Net::new(cx);
-    let (first, second) = (net.fake(1, Profile::x4()), net.fake(2, Profile::x3()));
-    use_fakes(cx, &[&first, &second], false);
+/// Opens the shell, which starts on the connect screen.
+fn open_shell(cx: &mut TestAppContext) -> AnyWindowHandle {
     let saved = WindowSize {
         width: 1100,
         height: 1600,
@@ -355,6 +356,21 @@ fn the_chosen_of_two_readers_shows_in_the_shell(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     let (handle, _): (_, Entity<Shell>) = ready(opening).expect("window opens");
+    handle
+}
+
+fn go_to(cx: &mut TestAppContext, handle: AnyWindowHandle, route: Route) {
+    cx.update_window(handle, |_, window, cx| shell::navigate(route, window, cx))
+        .unwrap();
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn the_chosen_of_two_readers_shows_in_the_shell(cx: &mut TestAppContext) {
+    let net = Net::new(cx);
+    let (first, second) = (net.fake(1, Profile::x4()), net.fake(2, Profile::x3()));
+    use_fakes(cx, &[&first, &second], false);
+    let handle = open_shell(cx);
     wait(cx, handle, |window| {
         window.try_find("connect-reader-1").is_some()
     });
@@ -373,17 +389,84 @@ fn the_chosen_of_two_readers_shows_in_the_shell(cx: &mut TestAppContext) {
         assert!(window.try_find("connect-notice-readers").is_none());
         assert!(window.try_find("shell-selected-reader").is_none());
     });
-    cx.update_window(handle, |_, window, cx| {
-        shell::navigate(Route::Files, window, cx)
-    })
-    .unwrap();
-    cx.run_until_parked();
+    go_to(cx, handle, Route::Files);
     in_both(cx, handle, |window, language| {
         let prefix = i18n::text_in("connect.selected_reader", language);
         assert_eq!(
             label(window, "shell-selected-reader"),
             Some(format!("{prefix}: {name}"))
         );
+    });
+}
+
+#[gpui_kit::test]
+fn the_shell_shows_a_chosen_reader_that_leaves_and_returns(cx: &mut TestAppContext) {
+    let net = Net::new(cx);
+    let fake = net.fake(1, Profile::x4());
+    use_fakes(cx, &[&fake], false);
+    let handle = open_shell(cx);
+    wait(cx, handle, found);
+    let name = frame(cx, handle, |window, _| label(window, "connect-reader-0"))
+        .expect("the card has a name");
+    click(cx, handle, "connect-reader-0-manage");
+    let connected = value_row(
+        "connect.card.connection",
+        &i18n::text("connect.connection.connected"),
+    );
+    wait(cx, handle, |window| {
+        label(window, "connect-reader-0-connection") == Some(connected.clone())
+    });
+    go_to(cx, handle, Route::Files);
+    let here = |language| {
+        format!(
+            "{}: {name}",
+            i18n::text_in("connect.selected_reader", language)
+        )
+    };
+    let gone = |language| {
+        format!(
+            "{} ({})",
+            here(language),
+            i18n::text_in("connect.selected_reader_gone", language)
+        )
+    };
+    let header_is = |text: String| {
+        move |window: &Window| label(window, "shell-selected-reader") == Some(text.clone())
+    };
+    wait(cx, handle, header_is(here(Language::English)));
+
+    // A transfer is the live signal: no status is asked, so the reader is
+    // not reported as gone while it runs.
+    let gate = cx.update(|cx| {
+        let id = connection::selected(cx).expect("a chosen reader").id;
+        connection::gates(cx).gate(&id)
+    });
+    let permit = net
+        .fakes
+        .block_on(gate.begin(OperationKind::Transfer, "book.epub"));
+    let (http, discovery) = (fake.http_addr(), fake.discovery_addr());
+    drop(fake);
+    wait_closed(http);
+    // Several poll intervals.
+    std::thread::sleep(Duration::from_secs(1));
+    cx.run_until_parked();
+    frame(cx, handle, |window, _| {
+        assert_eq!(
+            label(window, "shell-selected-reader"),
+            Some(here(Language::English))
+        );
+    });
+
+    drop(permit);
+    wait(cx, handle, header_is(gone(Language::English)));
+    in_both(cx, handle, |window, language| {
+        assert_eq!(label(window, "shell-selected-reader"), Some(gone(language)));
+    });
+
+    let _back = net.fake_at(1, Profile::x4(), http, discovery);
+    wait(cx, handle, header_is(here(Language::English)));
+    in_both(cx, handle, |window, language| {
+        assert_eq!(label(window, "shell-selected-reader"), Some(here(language)));
     });
 }
 
@@ -582,6 +665,84 @@ fn polls_stop_after_three_busy_answers(cx: &mut TestAppContext) {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert_eq!(count(), 4);
+}
+
+#[gpui_kit::test]
+fn away_from_connect_a_busy_reader_is_not_gone_and_polls_stop(cx: &mut TestAppContext) {
+    let net = Net::new(cx);
+    let fake = net.fake(1, Profile::x4());
+    use_fakes(cx, &[], false);
+    let handle = open_shell(cx);
+    // Accepts every connection and answers none, as a reader busy with a
+    // transfer from another computer does.
+    let silent = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let accepted = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    {
+        let (silent, accepted) = (silent.try_clone().expect("clone"), accepted.clone());
+        std::thread::spawn(move || {
+            let mut open = Vec::new();
+            for stream in silent.incoming().flatten() {
+                accepted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                open.push(stream);
+            }
+        });
+    }
+    let mut reader = net
+        .fakes
+        .block_on(identify_address(&fake.http_addr().to_string(), &client()))
+        .expect("the fake answers");
+    reader.http = silent.local_addr().expect("addr");
+    let name = connection::name(&reader);
+    cx.update(|cx| connection::select(&reader, cx));
+    go_to(cx, handle, Route::Files);
+    let count = || accepted.load(std::sync::atomic::Ordering::SeqCst);
+    // Going to Connect drops a check in flight; it still counts, since the
+    // reader may have queued it.
+    for sent in 1..=2 {
+        wait(cx, handle, |_| count() >= sent);
+        go_to(cx, handle, Route::Connect);
+        go_to(cx, handle, Route::Files);
+    }
+    wait(cx, handle, |_| count() >= 3);
+    // Choosing it again keeps the busy count, so no request is added.
+    cx.update(|cx| connection::select(&reader, cx));
+    // Polls would go on every 200 ms; each busy one takes 800 ms.
+    for _ in 0..200 {
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(count(), 3);
+    in_both(cx, handle, |window, language| {
+        let prefix = i18n::text_in("connect.selected_reader", language);
+        assert_eq!(
+            label(window, "shell-selected-reader"),
+            Some(format!("{prefix}: {name}"))
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn a_busy_answer_means_the_chosen_reader_is_back(cx: &mut TestAppContext) {
+    let net = Net::new(cx);
+    let fake = net.fake(1, Profile::x4());
+    let reader = net
+        .fakes
+        .block_on(identify_address(&fake.http_addr().to_string(), &client()))
+        .expect("the fake answers");
+    let id = connection::reader_id(&reader);
+    cx.update(|cx| {
+        connection::select(&reader, cx);
+        let lost = connection::Check::Failed(connection::Problem::StoppedAnswering);
+        assert!(connection::record(&id, &lost, cx));
+        assert!(connection::gone(cx));
+        let busy = connection::Check::Failed(connection::Problem::Busy);
+        assert!(connection::record(&id, &busy, cx));
+        assert!(!connection::gone(cx));
+        // Another reader's result changes nothing.
+        let other = ReaderId("someone-else".into());
+        assert!(!connection::record(&other, &lost, cx));
+        assert!(!connection::gone(cx));
+    });
 }
 
 #[gpui_kit::test]

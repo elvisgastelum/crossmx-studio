@@ -6,6 +6,10 @@
 //! cancels its work. Focus moves to the screen title on every navigation, and
 //! the kit gives focus back when a dialog closes.
 //!
+//! Away from the connect screen, which polls it itself, the shell asks the
+//! chosen reader for its status on a timer, so the title area shows a reader
+//! that has gone and one that came back.
+//!
 //! Screens use [`navigate`], [`settings`] and [`update_settings`]; they start
 //! background work with the `runtime::Handle` global.
 
@@ -32,7 +36,10 @@ use studio_design::{
 use studio_store::{AppSettings, Font, Store, Theme, WindowSize};
 
 use crate::i18n::{self, Language};
+use crate::runtime::{Handle, Work};
 use crate::screens::{Route, StateKind, StateText};
+use crate::services::connection::{self, Check};
+use crate::services::operations::ReaderId;
 
 gpui::actions!(shell, [NextScreen, PreviousScreen]);
 
@@ -120,6 +127,10 @@ pub struct Shell {
     title_focus: FocusHandle,
     window_size: WindowSize,
     renders: u64,
+    /// The status request to the chosen reader in flight, if any.
+    check: Option<Work>,
+    /// Asks the chosen reader for its status on a timer.
+    _poll: Option<Work>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -161,8 +172,11 @@ impl Shell {
             title_focus: cx.focus_handle(),
             window_size,
             renders: 0,
+            check: None,
+            _poll: None,
             _subscriptions: subscriptions,
         };
+        shell._poll = Self::poll_selected(cx);
         let this = cx.weak_entity();
         cx.set_global(ShellHandle(this));
         cx.set_global(CurrentSettings(shell.settings.clone()));
@@ -196,6 +210,68 @@ impl Shell {
         &self.title_focus
     }
 
+    fn poll_selected(cx: &mut Context<Self>) -> Option<Work> {
+        let runtime = cx.try_global::<Handle>().cloned()?;
+        let every = connection::options(cx).poll_every;
+        Some(runtime.run_for(
+            cx,
+            move |sender| async move {
+                loop {
+                    tokio::time::sleep(every).await;
+                    if sender.send(()).is_err() {
+                        break;
+                    }
+                }
+            },
+            |this, (), cx| this.poll(cx),
+        ))
+    }
+
+    /// Checks the chosen reader through its gate, as the connect screen does.
+    fn poll(&mut self, cx: &mut Context<Self>) {
+        if self.route == Some(Route::Connect) || self.check.is_some() {
+            return;
+        }
+        let Some(selected) = connection::selected(cx) else {
+            return;
+        };
+        let Some(runtime) = cx.try_global::<Handle>().cloned() else {
+            return;
+        };
+        // A reader answers nothing else while an operation runs.
+        let gate = connection::gates(cx).gate(&selected.id);
+        if connection::polls_paused(cx) || gate.snapshot().running.is_some() {
+            return;
+        }
+        let options = connection::options(cx).client;
+        let (reader, id) = (selected.reader, selected.id);
+        connection::checking(&id, cx);
+        self.check = Some(runtime.run_for(
+            cx,
+            move |sender| async move {
+                let _ = sender.send(connection::check(&reader, &gate, &options).await);
+            },
+            move |this: &mut Self, result, cx| this.checked(&id, &result, cx),
+        ));
+    }
+
+    fn checked(&mut self, id: &ReaderId, result: &Check, cx: &mut Context<Self>) {
+        self.check = None;
+        let changed = connection::record(id, result, cx);
+        match result {
+            // Another reader took this address: it is not the one chosen.
+            Check::Answered(now) if connection::reader_id(now) != *id => {
+                connection::forget_selected(id, cx);
+                cx.notify();
+            }
+            Check::Answered(now) => connection::refresh_selected(now, cx),
+            _ => {}
+        }
+        if changed {
+            cx.notify();
+        }
+    }
+
     fn visible(&self) -> impl Iterator<Item = Route> + use<> {
         Route::visible(self.show_unfinished)
     }
@@ -206,6 +282,11 @@ impl Shell {
             return;
         }
         if self.route != Some(route) {
+            // The connect screen checks the reader itself, at the address its
+            // search finds.
+            if route == Route::Connect {
+                self.check = None;
+            }
             self.route = Some(route);
             self.screen = Some(route.build(window, cx));
             cx.notify();
@@ -341,7 +422,8 @@ impl Shell {
         let selected = self
             .route
             .filter(|route| *route != Route::Connect)
-            .and_then(|_| crate::services::connection::selected(cx));
+            .and_then(|_| connection::selected(cx));
+        let gone = connection::gone(cx);
         h_flex()
             .w_full()
             .flex_none()
@@ -364,18 +446,22 @@ impl Shell {
                     .child(title),
             )
             .children(selected.map(|selected| {
-                let text: SharedString = format!(
+                let mut text = format!(
                     "{}: {}",
                     i18n::text("connect.selected_reader"),
                     selected.name
-                )
-                .into();
+                );
+                if gone {
+                    text = format!("{} ({})", text, i18n::text("connect.selected_reader_gone"));
+                }
+                let text: SharedString = text.into();
+                let color = if gone { p.warning_text } else { p.text_muted };
                 div()
                     .id("shell-selected-reader")
                     .role(Role::Label)
                     .test_support()
                     .aria_label(text.clone())
-                    .text_color(p.text_muted.hsla())
+                    .text_color(color.hsla())
                     .child(text)
             }))
             .into_any_element()

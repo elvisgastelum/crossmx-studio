@@ -91,6 +91,7 @@
       }
     },
     "selected_reader": "Lector",
+    "selected_reader_gone": "no responde",
     "board": {
       "x3": "Xteink X3",
       "x4": "Xteink X4",
