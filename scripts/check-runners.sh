@@ -1,20 +1,35 @@
 #!/usr/bin/env bash
-# Fails when a workflow that starts on its own (push, pull request, schedule)
-# names a macOS runner. macOS runs only by hand, in macos.yml.
+# macOS runners are only for hand-started runs: no workflow but macos.yml may
+# name one, and macos.yml may only have the workflow_dispatch trigger.
 set -euo pipefail
 
+dir="${1:-$(dirname "$0")/../.github/workflows}"
 failed=0
-for file in "${1:-.github/workflows}"/*.yml "${1:-.github/workflows}"/*.yaml; do
+checked=0
+for file in "$dir"/*.yml "$dir"/*.yaml; do
   [ -f "$file" ] || continue
+  checked=$((checked + 1))
   body=$(grep -vE '^[[:space:]]*#' "$file")
-  auto='^[[:space:]]+(push|pull_request|pull_request_target|schedule):|^on:.*(push|pull_request|schedule)'
-  if grep -qE "$auto" <<<"$body" && grep -qi 'macos' <<<"$body"; then
-    echo "error: $file starts on its own and names macOS; move that job to macos.yml"
-    failed=1
+  if [ "$(basename "$file")" != macos.yml ]; then
+    if grep -qi 'macos' <<<"$body"; then
+      echo "error: $file names macOS; only macos.yml may"
+      failed=1
+    fi
+  else
+    # The whole "on:" block on one line, without blank lines.
+    triggers=$(awk '/^on:/ { on = 1; print; next } /^[^[:space:]]/ { on = 0 } on && NF' <<<"$body" | tr -d '[:space:]')
+    if [ "$triggers" != "on:workflow_dispatch:" ]; then
+      echo "error: $file may only be started by hand (on: workflow_dispatch)"
+      failed=1
+    fi
   fi
 done
 
+if [ "$checked" -eq 0 ]; then
+  echo "error: no workflows found in $dir"
+  exit 1
+fi
 if [ "$failed" -eq 0 ]; then
-  echo "ok: no automatic workflow uses macOS"
+  echo "ok: macOS runs only by hand"
 fi
 exit "$failed"

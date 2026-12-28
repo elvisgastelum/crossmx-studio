@@ -41,8 +41,10 @@ Tests:
 
 CI: [.github/workflows/spike-gpui.yml](../../.github/workflows/spike-gpui.yml)
 runs fmt, clippy, the three tests, a release build and `--measure` on
-`macos-15`, `windows-latest` and `ubuntu-24.04` (X11 under Xvfb, Wayland under
-headless Sway, both on Mesa lavapipe).
+`windows-latest` and `ubuntu-24.04` (X11 under Xvfb, Wayland under
+headless Sway, both on Mesa lavapipe). `macos-15` runs only by hand, in
+[macos.yml](../../.github/workflows/macos.yml); the `macos-15` results below
+are from before that change.
 
 ## Results
 

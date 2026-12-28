@@ -48,7 +48,16 @@ jobs:
       - name: Clippy
         run: cargo clippy --all-targets --locked
       - name: Test
+        env:
+          SPIKE_IMAGE: ${{ runner.temp }}/window-macos.png
         run: cargo test --locked
+      - name: Keep the window image
+        if: always() && matrix.spike == 'spikes/gpui'
+        uses: actions/upload-artifact@v4
+        with:
+          name: window-macos
+          path: ${{ runner.temp }}/window-macos.png
+          if-no-files-found: warn
       - name: Measure
         if: matrix.spike == 'spikes/gpui'
         run: |
