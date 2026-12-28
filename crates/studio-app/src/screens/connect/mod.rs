@@ -79,12 +79,6 @@ pub struct ConnectScreen {
 
 /// How often the screen looks whether any reader is busy.
 const BUSY_EVERY: Duration = Duration::from_millis(500);
-/// Polls stop after this many busy answers in a row, until a check by the
-/// user gets an answer. A reader busy with a transfer from elsewhere accepts
-/// each poll but answers none, and it queues at most 4 connections; a fifth
-/// would fail as if the reader were gone. Meanwhile the card stays busy, even
-/// if the reader then leaves.
-const MAX_UNANSWERED: u8 = 3;
 
 pub fn new(window: &mut Window, cx: &mut App) -> Entity<ConnectScreen> {
     let placeholder = i18n::text("connect.add.placeholder");
@@ -226,7 +220,7 @@ impl ConnectScreen {
             return;
         };
         if card.check.is_some()
-            || card.unanswered >= MAX_UNANSWERED
+            || card.unanswered >= connection::MAX_UNANSWERED
             || matches!(card.link, Link::Transferring(_))
         {
             return;
@@ -362,6 +356,7 @@ impl ConnectScreen {
         if show {
             card.link = Link::Checking;
         }
+        connection::checking(id, cx);
         let reader = card.reader.clone();
         let id = id.clone();
         card.check = Some(runtime.run_for(
@@ -389,6 +384,7 @@ impl ConnectScreen {
             Check::Failed(Problem::Busy) => card.unanswered.saturating_add(1),
             _ => 0,
         };
+        connection::record(id, &result, cx);
         match result {
             // Another reader took this address: its card replaces this one.
             Check::Answered(now) if connection::reader_id(&now) != *id => {

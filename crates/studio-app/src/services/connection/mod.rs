@@ -26,7 +26,7 @@ pub struct Options {
     pub client: ClientOptions,
     /// Whether the system blocks this app from the local network.
     pub local_network_blocked: fn() -> bool,
-    /// How often the connect screen asks the chosen reader for its status.
+    /// How often the chosen reader is asked for its status.
     pub poll_every: Duration,
 }
 
@@ -37,6 +37,13 @@ pub struct Options {
 /// timeout) and the next one finds it gone, within about 13 s. One small
 /// request every 5 s leaves the reader free for other work.
 pub const POLL_EVERY: Duration = Duration::from_secs(5);
+
+/// Polls stop after this many busy answers in a row, until a check by the
+/// user gets an answer. A reader busy with a transfer from elsewhere accepts
+/// each poll but answers none, and it queues at most 4 connections; a fifth
+/// would fail as if the reader were gone. Meanwhile it shows as busy, even if
+/// it then leaves.
+pub const MAX_UNANSWERED: u8 = 3;
 
 impl Default for Options {
     fn default() -> Self {
@@ -69,6 +76,11 @@ pub struct Selected {
 struct Connections {
     gates: Arc<Gates>,
     selected: Option<Selected>,
+    /// The chosen reader stopped answering at its last check.
+    gone: bool,
+    /// Checks of the chosen reader in a row that got no answer: busy, still
+    /// running or dropped. A busy reader may have queued each one.
+    unanswered: u8,
 }
 
 impl Default for Connections {
@@ -76,6 +88,8 @@ impl Default for Connections {
         Self {
             gates: Arc::new(Gates::new(KeepAwake::system())),
             selected: None,
+            gone: false,
+            unanswered: 0,
         }
     }
 }
@@ -93,12 +107,81 @@ pub fn selected(cx: &App) -> Option<Selected> {
         .and_then(|connections| connections.selected.clone())
 }
 
+/// Choosing the same reader again keeps what its checks found, so the busy
+/// count still limits the requests it queues.
 pub fn select(reader: &Reader, cx: &mut App) {
-    cx.default_global::<Connections>().selected = Some(Selected {
-        id: reader_id(reader),
+    let id = reader_id(reader);
+    let connections = cx.default_global::<Connections>();
+    if connections
+        .selected
+        .as_ref()
+        .is_none_or(|selected| selected.id != id)
+    {
+        connections.gone = false;
+        connections.unanswered = 0;
+    }
+    connections.selected = Some(Selected {
+        id,
         name: name(reader),
         reader: reader.clone(),
     });
+}
+
+/// Whether the chosen reader stopped answering at its last check.
+pub fn gone(cx: &App) -> bool {
+    cx.try_global::<Connections>()
+        .is_some_and(|connections| connections.selected.is_some() && connections.gone)
+}
+
+/// Whether polls of the chosen reader wait for a check by the user
+/// ([`MAX_UNANSWERED`]).
+pub fn polls_paused(cx: &App) -> bool {
+    cx.try_global::<Connections>()
+        .is_some_and(|connections| connections.unanswered >= MAX_UNANSWERED)
+}
+
+/// Counts a check of `id` as unanswered until it gets an answer, so a check
+/// dropped while a busy reader holds its connection still counts.
+pub fn checking(id: &ReaderId, cx: &mut App) {
+    let connections = cx.default_global::<Connections>();
+    if connections
+        .selected
+        .as_ref()
+        .is_some_and(|selected| selected.id == *id)
+    {
+        connections.unanswered = connections.unanswered.saturating_add(1);
+    }
+}
+
+/// Notes what a check of `id` found when it is the chosen reader, so every
+/// screen sees it. A busy reader or a running transfer is not gone. Returns
+/// whether [`gone`] changed.
+pub fn record(id: &ReaderId, check: &Check, cx: &mut App) -> bool {
+    let connections = cx.default_global::<Connections>();
+    if !connections
+        .selected
+        .as_ref()
+        .is_some_and(|selected| selected.id == *id)
+    {
+        return false;
+    }
+    let was = connections.gone;
+    match check {
+        Check::Answered(now) if reader_id(now) == *id => {
+            connections.gone = false;
+            connections.unanswered = 0;
+        }
+        // Another reader answers at the address; the caller forgets the choice.
+        Check::Answered(_) => {}
+        Check::Transferring(_) => connections.unanswered = 0,
+        // It accepted the connection, so it is there. [`checking`] counted it.
+        Check::Failed(Problem::Busy) => connections.gone = false,
+        Check::Failed(_) => {
+            connections.gone = true;
+            connections.unanswered = 0;
+        }
+    }
+    was != connections.gone
 }
 
 /// The gate key of a reader: what its status says it is. The MAC in a
@@ -136,6 +219,10 @@ pub fn refresh_selected(reader: &Reader, cx: &mut App) {
     }
     reader.ws_port = reader.ws_port.or(selected.reader.ws_port);
     select(&reader, cx);
+    // It just answered.
+    let connections = cx.default_global::<Connections>();
+    connections.gone = false;
+    connections.unanswered = 0;
 }
 
 /// Clears the choice when it is `id`, for a reader that no longer answers
