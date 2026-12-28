@@ -5,7 +5,11 @@ all-features = false
 # Fails on vulnerabilities; unmaintained crates fail only when we depend on them directly.
 unmaintained = "workspace"
 yanked = "deny"
-ignore = []
+ignore = [
+    # zbus < 6.9.0 (D-Bus on Linux, availability only). gpui and keepawake require zbus 5.
+    # Remove once they use zbus 6.9.0 or later: GCA-52.
+    "RUSTSEC-2026-0724",
+]
 
 [licenses]
 confidence-threshold = 0.9
