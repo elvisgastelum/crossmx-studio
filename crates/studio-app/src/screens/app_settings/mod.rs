@@ -5,6 +5,8 @@
 //! Theme, font and language go through `shell::update_settings`, which saves
 //! them and applies them at once. The screen keeps only what it shows: the
 //! last log copy, the last update check and the open licence.
+//!
+//! The third-party Rust libraries come from `crate::third_party`.
 
 use std::path::PathBuf;
 
@@ -33,6 +35,7 @@ use crate::runtime::{Handle, Work};
 use crate::screens::{StateKind, StateText};
 use crate::services::{logs, updates};
 use crate::shell;
+use crate::third_party;
 
 pub const READY: bool = true;
 
@@ -44,6 +47,8 @@ pub const LOG_STATUS_ID: &str = "app-settings-log-status";
 pub const NO_USAGE_DATA_ID: &str = "app-settings-no-usage-data";
 /// Element id of the app version line, used by tests.
 pub const VERSION_ID: &str = "app-settings-version";
+/// Element id of the button that shows the third-party libraries.
+pub const LIBRARIES_ID: &str = "app-settings-libraries";
 
 /// Where the screen reads the log and asks for releases. The app uses the
 /// defaults; tests set this global to a temporary folder and a local address.
@@ -66,7 +71,7 @@ impl Global for Sources {}
 
 /// A licence the About part lists.
 struct Licence {
-    /// What it covers: the app or a font family.
+    /// What it covers: the app, a font family or a library and its version.
     covers: SharedString,
     name: &'static str,
     text: &'static str,
@@ -83,6 +88,18 @@ fn licences() -> impl Iterator<Item = Licence> {
         name: licence.name,
         text: licence.text,
     }))
+}
+
+/// The third-party Rust libraries, shown after [`licences`] on request.
+fn library_licences() -> impl Iterator<Item = Licence> {
+    third_party::LIBRARIES.iter().map(|&(library, licence)| {
+        let (name, text) = third_party::LICENCES[licence];
+        Licence {
+            covers: library.into(),
+            name,
+            text,
+        }
+    })
 }
 
 enum LogCopy {
@@ -102,8 +119,11 @@ pub struct AppSettingsScreen {
     copying: Option<Task<()>>,
     update: UpdateCheck,
     checking: Option<Work>,
-    /// The index in [`licences`] whose text is shown.
+    /// The index in [`licences`] followed by [`library_licences`] whose text
+    /// is shown.
     open_licence: Option<usize>,
+    /// Whether the third-party libraries are listed.
+    show_libraries: bool,
     /// Focus and scroll position of the shown licence text.
     licence_focus: FocusHandle,
     licence_scroll: ScrollHandle,
@@ -118,6 +138,7 @@ pub fn new(_window: &mut Window, cx: &mut App) -> Entity<AppSettingsScreen> {
         update: UpdateCheck::Idle,
         checking: None,
         open_licence: None,
+        show_libraries: false,
         licence_focus: cx.focus_handle().tab_stop(true),
         licence_scroll: ScrollHandle::new(),
     })
@@ -392,36 +413,36 @@ impl AppSettingsScreen {
                         i18n::text("app_settings.about.licences"),
                     )),
             );
+        let own = licences().count();
         for (index, licence) in licences().enumerate() {
-            let open = self.open_licence == Some(index);
-            let this = cx.weak_entity();
-            let toggle = if open {
-                rust_i18n::t!("app_settings.about.hide", name = licence.covers)
-            } else {
-                rust_i18n::t!("app_settings.about.show", name = licence.covers)
-            }
-            .to_string();
-            body = body
-                .child(paragraph(
-                    format!("app-settings-licence-{index}-name"),
-                    format!("{}: {}", licence.covers, licence.name),
-                    cx,
-                ))
-                .child(controls::button(
-                    format!("app-settings-licence-{index}"),
-                    toggle,
-                    State::Default,
-                    move |_, _, cx| {
-                        let _ = this.update(cx, |screen, cx| {
-                            screen.open_licence = if open { None } else { Some(index) };
-                            screen.licence_scroll.set_offset(point(px(0.0), px(0.0)));
-                            cx.notify();
-                        });
-                    },
-                    cx,
-                ));
-            if open {
-                body = body.child(self.licence_text(index, &licence, window, cx));
+            body = self.licence_row(body, index, licence, window, cx);
+        }
+        let this = cx.weak_entity();
+        let show = !self.show_libraries;
+        let count = third_party::LIBRARY_COUNT;
+        let label = if show {
+            rust_i18n::t!("app_settings.about.show_libraries", count = count)
+        } else {
+            rust_i18n::t!("app_settings.about.hide_libraries", count = count)
+        };
+        body = body.child(controls::button(
+            LIBRARIES_ID,
+            label.to_string(),
+            State::Default,
+            move |_, _, cx| {
+                let _ = this.update(cx, |screen, cx| {
+                    screen.show_libraries = show;
+                    if !show && screen.open_licence.is_some_and(|open| open >= own) {
+                        screen.open_licence = None;
+                    }
+                    cx.notify();
+                });
+            },
+            cx,
+        ));
+        if self.show_libraries {
+            for (index, licence) in library_licences().enumerate() {
+                body = self.licence_row(body, own + index, licence, window, cx);
             }
         }
         controls::card(
@@ -436,6 +457,50 @@ impl AppSettingsScreen {
 }
 
 impl AppSettingsScreen {
+    /// Adds the name of a licence, its show or hide button and, when open,
+    /// its text.
+    fn licence_row(
+        &self,
+        body: gpui::Div,
+        index: usize,
+        licence: Licence,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let open = self.open_licence == Some(index);
+        let this = cx.weak_entity();
+        let toggle = if open {
+            rust_i18n::t!("app_settings.about.hide", name = licence.covers)
+        } else {
+            rust_i18n::t!("app_settings.about.show", name = licence.covers)
+        }
+        .to_string();
+        let body = body
+            .child(paragraph(
+                format!("app-settings-licence-{index}-name"),
+                format!("{}: {}", licence.covers, licence.name),
+                cx,
+            ))
+            .child(controls::button(
+                format!("app-settings-licence-{index}"),
+                toggle,
+                State::Default,
+                move |_, _, cx| {
+                    let _ = this.update(cx, |screen, cx| {
+                        screen.open_licence = if open { None } else { Some(index) };
+                        screen.licence_scroll.set_offset(point(px(0.0), px(0.0)));
+                        cx.notify();
+                    });
+                },
+                cx,
+            ));
+        if open {
+            body.child(self.licence_text(index, &licence, window, cx))
+        } else {
+            body
+        }
+    }
+
     /// The text of the open licence. It is a Tab stop, so keyboard users can
     /// scroll it with the arrows, Page Up, Page Down, Home and End.
     fn licence_text(

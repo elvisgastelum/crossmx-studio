@@ -40,7 +40,9 @@
       "version": "Version %{version}",
       "licences": "Licences",
       "show": "Show the %{name} licence",
-      "hide": "Hide the %{name} licence"
+      "hide": "Hide the %{name} licence",
+      "show_libraries": "Show the %{count} third-party Rust libraries",
+      "hide_libraries": "Hide the %{count} third-party Rust libraries"
     }
   }
 }

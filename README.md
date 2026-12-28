@@ -71,6 +71,7 @@ cargo clippy --workspace --all-targets
 cargo fmt --all --check
 cargo deny check                 # needs cargo-deny
 ./scripts/check-ui-deps.sh       # only studio-design and studio-app may use gpui
+./scripts/third-party-licences.py  # rewrites the About library list; needs cargo-about 0.9.3
 ```
 
 ## Workspace

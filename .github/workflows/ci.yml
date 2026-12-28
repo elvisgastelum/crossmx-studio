@@ -30,6 +30,12 @@ jobs:
         run: ./scripts/check-ui-deps.sh
       - name: Runner rules
         run: ./scripts/check-runners.sh
+      - name: Install cargo-about
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about@0.9.3
+      - name: Third-party licence list is up to date
+        run: ./scripts/third-party-licences.py --check
       - name: Licences and advisories
         uses: EmbarkStudios/cargo-deny-action@v2
         with:
