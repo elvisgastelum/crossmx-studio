@@ -199,3 +199,50 @@ fn about_lists_the_version_and_every_licence(cx: &mut TestAppContext) {
     click(cx, handle, "app-settings-licence-2");
     assert_eq!(label(cx, handle, "app-settings-licence-2-text"), None);
 }
+
+#[gpui_kit::test]
+fn about_lists_the_third_party_libraries_on_request(cx: &mut TestAppContext) {
+    let (handle, _) = open(cx, english(), None);
+    let show = label(cx, handle, app_settings::LIBRARIES_ID).expect("the libraries button");
+    assert!(
+        show.starts_with("Show the ") && show.ends_with(" third-party Rust libraries"),
+        "{show}"
+    );
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.scroll(
+            "app-settings",
+            ScrollDelta::Pixels(point(px(0.0), px(-5000.0))),
+            cx,
+        );
+    })
+    .unwrap();
+    cx.run_until_parked();
+    click(cx, handle, app_settings::LIBRARIES_ID);
+    assert_eq!(
+        label(cx, handle, app_settings::LIBRARIES_ID),
+        Some(show.replacen("Show", "Hide", 1))
+    );
+    // The first library follows the app and font licences, below the button.
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.scroll(
+            "app-settings",
+            ScrollDelta::Pixels(point(px(0.0), px(-200.0))),
+            cx,
+        );
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let name = label(cx, handle, "app-settings-licence-3-name").expect("a library row");
+    let (_, licence) = name.split_once(": ").expect("library: licence");
+    click(cx, handle, "app-settings-licence-3");
+    assert_eq!(
+        label(cx, handle, "app-settings-licence-3-text").as_deref(),
+        Some(licence)
+    );
+    // Hiding the list closes its open licence.
+    click(cx, handle, app_settings::LIBRARIES_ID);
+    assert_eq!(label(cx, handle, "app-settings-licence-3-name"), None);
+    assert_eq!(label(cx, handle, "app-settings-licence-3-text"), None);
+}
