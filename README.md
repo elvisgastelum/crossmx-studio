@@ -88,6 +88,9 @@ cargo deny check                 # needs cargo-deny
 UI types stay in `studio-design` and `studio-app`; CI fails when another crate
 depends on gpui or the kit. `spikes/` holds experiments outside the workspace.
 
+Pull requests run CI on Windows and Linux. macOS CI runs only by hand:
+`gh workflow run macos.yml --ref <branch>`.
+
 ## Not in version 1
 
 - Serial file protocol for X3/X4

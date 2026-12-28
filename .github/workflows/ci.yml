@@ -28,6 +28,8 @@ jobs:
         run: cargo fmt --all --check
       - name: Only studio-design and studio-app depend on gpui
         run: ./scripts/check-ui-deps.sh
+      - name: Runner rules
+        run: ./scripts/check-runners.sh
       - name: Install cargo-about
         uses: taiki-e/install-action@v2
         with:
@@ -44,7 +46,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-latest, ubuntu-24.04]
+        os: [windows-latest, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

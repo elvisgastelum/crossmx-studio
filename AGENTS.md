@@ -11,8 +11,12 @@ crates and how to build.
 - Merge pull requests with merge commits. No squash, no rebase merges, no force
   push.
 - Delete a branch once its pull request merges, on the remote and locally.
-- CI (fmt, clippy, cargo deny, tests and build on macOS, Windows and Linux) must
+- CI (fmt, clippy, cargo deny, and tests and build on Windows and Linux) must
   pass before a merge.
+- macOS runners are never used on pull requests or pushes
+  (`scripts/check-runners.sh` enforces it). Test on your own Mac, and before a
+  release or for a macOS-specific change start the hosted run by hand:
+  `gh workflow run macos.yml --ref <branch>`.
 
 ## Agent rules
 
