@@ -8,3 +8,6 @@ pub mod runtime;
 pub mod screens;
 pub mod services;
 pub mod shell;
+/// The third-party Rust libraries compiled into the app and their licences.
+/// `scripts/third-party-licences.py` writes it; CI checks it is current.
+mod third_party;
