@@ -1,0 +1,56 @@
+name: macOS
+
+# Started by hand only (`gh workflow run macos.yml --ref <branch>`), before a
+# release or for a macOS-specific change. See AGENTS.md.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  app:
+    name: clippy, test, build
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain
+        run: rustup toolchain install --profile minimal --component rustfmt,clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked
+      - name: Test
+        run: cargo test --workspace --locked
+      - name: Build
+        run: cargo build --workspace --locked
+
+  spikes:
+    name: ${{ matrix.spike }}
+    strategy:
+      fail-fast: false
+      matrix:
+        spike: [spikes/gpui, spikes/usb]
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: ${{ matrix.spike }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain
+        run: rustup toolchain install --profile minimal --component rustfmt,clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ${{ matrix.spike }}
+      - name: Clippy
+        run: cargo clippy --all-targets --locked
+      - name: Test
+        run: cargo test --locked
+      - name: Measure
+        if: matrix.spike == 'spikes/gpui'
+        run: |
+          cargo build --release --locked
+          ./target/release/gpui-spike --measure

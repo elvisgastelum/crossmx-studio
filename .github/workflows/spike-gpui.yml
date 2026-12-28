@@ -1,8 +1,9 @@
 name: Spike GPUI
 
 # GCA-8 evidence: builds spikes/gpui, runs its tests and its scripted
-# measurement on macOS, Windows, and Ubuntu under X11 (Xvfb) and Wayland
+# measurement on Windows and Ubuntu under X11 (Xvfb) and Wayland
 # (headless Sway). Software rendering on Linux uses Mesa lavapipe.
+# The other desktop runs only by hand.
 
 on:
   pull_request:
@@ -33,7 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-latest, ubuntu-24.04]
+        os: [windows-latest, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -71,8 +72,8 @@ jobs:
           if-no-files-found: warn
       - name: Build release
         run: cargo build --release --locked
-      - name: Measure (macOS or Windows desktop)
-        if: runner.os != 'Linux'
+      - name: Measure (Windows desktop)
+        if: runner.os == 'Windows'
         run: ./target/release/gpui-spike --measure
       - name: Measure (Ubuntu X11, Xvfb)
         if: runner.os == 'Linux'
